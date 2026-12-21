@@ -30,13 +30,16 @@ public sealed class LocalStore : IDisposable
         Exec("""
             CREATE TABLE IF NOT EXISTS members (
               id TEXT PRIMARY KEY, number INTEGER NOT NULL, first_name TEXT NOT NULL, last_name TEXT NOT NULL,
-              periods TEXT NOT NULL, fingerprint INTEGER NOT NULL, fingerprint_at INTEGER NOT NULL, deleted INTEGER NOT NULL);
+              periods TEXT NOT NULL, fingerprint INTEGER NOT NULL, fingerprint_at INTEGER NOT NULL, deleted INTEGER NOT NULL,
+              debit_blocked INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS templates (
               member_id TEXT PRIMARY KEY, cipher TEXT NOT NULL, key_id TEXT NOT NULL, enrolled_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS outbox (
               id TEXT PRIMARY KEY, body TEXT NOT NULL, created INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """);
+        // Migration for databases created before debit orders: add the column if it is missing.
+        try { Exec("ALTER TABLE members ADD COLUMN debit_blocked INTEGER NOT NULL DEFAULT 0"); } catch { /* already present */ }
         Reload();
     }
 
@@ -68,9 +71,9 @@ public sealed class LocalStore : IDisposable
                 using var cmd = _db.CreateCommand();
                 cmd.Transaction = tx;
                 cmd.CommandText = """
-                    INSERT INTO members (id, number, first_name, last_name, periods, fingerprint, fingerprint_at, deleted)
-                    VALUES ($id, $n, $f, $l, $p, $fp, $fpa, $d)
-                    ON CONFLICT(id) DO UPDATE SET number=$n, first_name=$f, last_name=$l, periods=$p, fingerprint=$fp, fingerprint_at=$fpa, deleted=$d
+                    INSERT INTO members (id, number, first_name, last_name, periods, fingerprint, fingerprint_at, deleted, debit_blocked)
+                    VALUES ($id, $n, $f, $l, $p, $fp, $fpa, $d, $db)
+                    ON CONFLICT(id) DO UPDATE SET number=$n, first_name=$f, last_name=$l, periods=$p, fingerprint=$fp, fingerprint_at=$fpa, deleted=$d, debit_blocked=$db
                     """;
                 cmd.Parameters.AddWithValue("$id", m.Id);
                 cmd.Parameters.AddWithValue("$n", m.Number);
@@ -80,6 +83,7 @@ public sealed class LocalStore : IDisposable
                 cmd.Parameters.AddWithValue("$fp", m.FingerprintEnrolled ? 1 : 0);
                 cmd.Parameters.AddWithValue("$fpa", m.FingerprintEnrolledAt);
                 cmd.Parameters.AddWithValue("$d", m.Deleted ? 1 : 0);
+                cmd.Parameters.AddWithValue("$db", m.DebitBlocked ? 1 : 0);
                 cmd.ExecuteNonQuery();
                 // Removed member, or fingerprint cleared: erase the template here too (POPIA).
                 if (m.Deleted || !m.FingerprintEnrolled) DeleteTemplateLocked(m.Id, tx);
@@ -233,13 +237,13 @@ public sealed class LocalStore : IDisposable
             var map = new Dictionary<string, LocalMember>();
             using (var cmd = _db.CreateCommand())
             {
-                cmd.CommandText = "SELECT id, number, first_name, last_name, periods, fingerprint, fingerprint_at, deleted FROM members";
+                cmd.CommandText = "SELECT id, number, first_name, last_name, periods, fingerprint, fingerprint_at, deleted, debit_blocked FROM members";
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
                 {
                     var periods = JsonSerializer.Deserialize<string[][]>(r.GetString(4))!
                         .Select(p => new PeriodDates(DateOnly.Parse(p[0]), DateOnly.Parse(p[1]), p.Length > 2 && p[2] == "deleted")).ToList();
-                    var m = new LocalMember(r.GetString(0), r.GetInt32(1), r.GetString(2), r.GetString(3), periods, r.GetInt32(5) == 1, r.GetInt64(6), r.GetInt32(7) == 1);
+                    var m = new LocalMember(r.GetString(0), r.GetInt32(1), r.GetString(2), r.GetString(3), periods, r.GetInt32(5) == 1, r.GetInt64(6), r.GetInt32(7) == 1, r.GetInt32(8) == 1);
                     map[m.Id] = m;
                 }
             }

@@ -11,7 +11,8 @@ public sealed record LocalMember(
     IReadOnlyList<PeriodDates> Periods,
     bool FingerprintEnrolled,
     long FingerprintEnrolledAt,
-    bool Deleted)
+    bool Deleted,
+    bool DebitBlocked = false)
 {
     public string Name => $"{FirstName} {LastName}".Trim();
     public string Code => $"GY-{Number}";

@@ -14,7 +14,7 @@ export interface MemberView {
 export function viewMember(member: Member, today: LocalDate): MemberView {
   const live = member.periods.filter((p) => !p.deleted)
   const lastPayment = live.reduce<Period | null>((a, p) => (!a || p.loggedAt > a.loggedAt ? p : a), null)
-  return { member, info: memberStatus(member.periods, today), lastPayment }
+  return { member, info: memberStatus(member.periods, today, member.debitBlocked), lastPayment }
 }
 
 export function statusPill(info: StatusInfo): { tone: Tone; text: string } {
@@ -29,6 +29,8 @@ export function statusPill(info: StatusInfo): { tone: Tone; text: string } {
       return { tone: 'neutral', text: `Starts ${formatDayMonth(info.startsOn!)}` }
     case 'none':
       return { tone: 'neutral', text: 'No payment yet' }
+    case 'debit':
+      return { tone: 'red', text: 'Debit unpaid' }
   }
 }
 

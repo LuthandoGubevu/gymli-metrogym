@@ -40,6 +40,13 @@
     { "name": "Ended in another year shows the year", "today": "2026-10-01", "periods": [["2025-11-01", "2025-11-30"]], "allowed": false, "reason": "ended", "date": "2025-11-30", "text": "Membership ended 30 Nov 2025" },
     { "name": "Starts next year shows the year", "today": "2026-12-20", "periods": [["2027-01-05", "2027-02-04"]], "allowed": false, "reason": "starts", "date": "2027-01-05", "text": "Paid period starts 5 Jan 2027" }
   ],
+  "entry": [
+    { "name": "Not blocked and paid: allowed", "today": "2026-10-01", "periods": [["2026-09-08", "2026-10-07"]], "blocked": false, "allowed": true, "paidUntil": "2026-10-07", "daysLeft": 6 },
+    { "name": "Debit failed but paid up: blocked at the turnstile", "today": "2026-10-01", "periods": [["2026-09-08", "2026-10-07"]], "blocked": true, "allowed": false, "reason": "debit", "date": null, "text": "Debit order unpaid" },
+    { "name": "Debit block overrides an active membership", "today": "2026-10-01", "periods": [["2026-10-01", "2026-10-31"]], "blocked": true, "allowed": false, "reason": "debit", "date": null, "text": "Debit order unpaid" },
+    { "name": "Blocked but never paid: still No paid membership", "today": "2026-10-01", "periods": [], "blocked": true, "allowed": false, "reason": "none", "date": null, "text": "No paid membership" },
+    { "name": "Blocked and already ended: still the ended reason", "today": "2026-10-08", "periods": [["2026-09-08", "2026-10-07"]], "blocked": true, "allowed": false, "reason": "ended", "date": "2026-10-07", "text": "Membership ended 7 Oct" }
+  ],
   "defaultStart": [
     { "name": "Has access: day after paid until", "today": "2026-10-01", "periods": [["2026-09-08", "2026-10-07"]], "start": "2026-10-08" },
     { "name": "Has access via a chain: day after the whole run", "today": "2026-10-01", "periods": [["2026-09-08", "2026-10-07"], ["2026-10-08", "2026-11-07"]], "start": "2026-11-08" },

@@ -144,3 +144,27 @@ Tests:
 | Check-in app (rules vectors, engine, store, sync vs emulator) | `cd apps/checkin && dotnet test` |
 | Acceptance test (all 5 steps, browser + kiosk) | emulator + seed + `npm run dev:emu`, then `npm run e2e` |
 | Visual check vs design | same setup, then `npm run visual` → `tests/visual/output/report.html` |
+
+## Debit orders (optional backend — Netcash)
+
+Recurring debit-order collection runs in `functions/` (Firebase Cloud Functions). It is only needed
+once the gym wants Gymli to collect memberships by debit order; everything else works without it.
+
+1. **Blaze plan.** Cloud Functions need the pay-as-you-go plan. Set a budget alert.
+2. **Netcash account.** Sign up for Netcash and a debit-order / DebiCheck service (this costs money).
+   You get a **service key** (for submitting batches) and set a **webhook secret** (for verifying results).
+3. **Secrets** (never committed):
+   ```
+   cd functions && npm install
+   firebase functions:secrets:set NETCASH_SERVICE_KEY
+   firebase functions:secrets:set NETCASH_WEBHOOK_SECRET
+   ```
+   Without `NETCASH_SERVICE_KEY` the backend runs in **simulator** mode (no money moves).
+4. **Deploy:** `firebase deploy --only functions` (and `--only firestore` for the rules/indexes).
+5. **Webhook:** give Netcash the deployed `netcashWebhook` URL; it signs each notification with the
+   webhook secret (HMAC-SHA256 of the body in `X-Netcash-Signature`).
+
+How it behaves: `runDebitCollections` submits the orders due each morning; `netcashWebhook` applies the
+results — a **failed** collection sets `members/{id}.debitBlocked` (the member is turned away at the
+turnstile), a **successful** one clears the block and adds a month. Managers also set up mandates and can
+block/clear by hand from the member profile. Open questions for go-live are in `docs/debit-orders-scope.md`.

@@ -544,3 +544,33 @@ describe('shop', () => {
     await assertFails(receive(db('desk'), 'desk', 'front_desk', 15))
   })
 })
+
+describe('debit orders', () => {
+  const mandate = (branchId = 'b1') => ({ memberId: 'm1', branchId, reference: 'NC-1001', amountCents: 45000, dayOfMonth: 1, active: true, createdAt: serverTimestamp() })
+
+  it('a manager sets up a mandate; front desk cannot', async () => {
+    const m = db('mgr')
+    await assertSucceeds(withAudit(m, 'mgr', 'manager', (id, tx) => tx.set(doc(m, 'mandates', 'm1'), { ...mandate(), lastAuditId: id })))
+    const f = db('desk')
+    await assertFails(withAudit(f, 'desk', 'front_desk', (id, tx) => tx.set(doc(f, 'mandates', 'm1'), { ...mandate(), lastAuditId: id })))
+  })
+
+  it('a manager blocks a member for an unpaid debit; front desk cannot change the block', async () => {
+    const m = db('mgr')
+    // Manager sets the block.
+    await assertSucceeds(withAudit(m, 'mgr', 'manager', (id, tx) => tx.update(doc(m, 'members', 'm1'), { debitBlocked: true, updatedAt: serverTimestamp(), lastAuditId: id })))
+    // Front desk in the same branch may not change it (e.g. try to clear the block).
+    const f = db('desk')
+    await assertFails(withAudit(f, 'desk', 'front_desk', (id, tx) => tx.update(doc(f, 'members', 'm1'), { debitBlocked: false, updatedAt: serverTimestamp(), lastAuditId: id })))
+  })
+
+  it('no client may write a debit run or item; managers read runs', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'debitRuns', 'run1'), { branchId: 'b1', at: 1, date: '2026-10-01', count: 0 })
+      await setDoc(doc(ctx.firestore(), 'debitItems', 'item1'), { runId: 'run1', memberId: 'm1', branchId: 'b1', amountCents: 45000, status: 'failed', reason: 'Insufficient funds', at: 1, date: '2026-10-01' })
+    })
+    await assertFails(setDoc(doc(db('mgr'), 'debitRuns', 'run2'), { branchId: 'b1', at: 1, date: '2026-10-01', count: 0 }))
+    await assertSucceeds(getDoc(doc(db('mgr'), 'debitRuns', 'run1')))
+    await assertSucceeds(getDoc(doc(db('desk'), 'debitItems', 'item1')))
+  })
+})

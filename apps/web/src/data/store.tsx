@@ -7,9 +7,9 @@ import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'fireb
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { auth, db } from '../lib/firebase'
 import { todayAtGym, type LocalDate } from '../lib/dates'
-import type { Branch, Device, DoorLog, Member, Product, Sale, Staff } from '../lib/types'
+import type { Branch, DebitMandate, Device, DoorLog, Member, Product, Sale, Staff } from '../lib/types'
 import { pickBranch } from '../lib/branch'
-import { toBranch, toDevice, toDoorLog, toMember, toProduct, toSale, toStaff } from './convert'
+import { toBranch, toDevice, toDoorLog, toMandate, toMember, toProduct, toSale, toStaff } from './convert'
 
 /* ---------------- Clock ---------------- */
 
@@ -109,6 +109,8 @@ interface GymData {
   products: Loadable<Product[]>
   /** Till sales made today at this branch (newest first). */
   todaySales: Loadable<Sale[]>
+  /** Debit-order mandates for this branch's members, keyed by member id. */
+  mandates: Loadable<DebitMandate[]>
 }
 
 const empty = <T,>(data: T): Loadable<T> => ({ data, loading: true, error: null })
@@ -138,6 +140,7 @@ export function GymDataProvider({ children }: { children: ReactNode }) {
   const [staffList, setStaffList] = useState(empty<Staff[]>([]))
   const [products, setProducts] = useState(empty<Product[]>([]))
   const [todaySales, setTodaySales] = useState(empty<Sale[]>([]))
+  const [mandates, setMandates] = useState(empty<DebitMandate[]>([]))
 
   useEffect(
     () =>
@@ -240,6 +243,19 @@ export function GymDataProvider({ children }: { children: ReactNode }) {
     )
   }, [today, branchId])
 
+  useEffect(() => {
+    if (!branchId) {
+      setMandates({ data: [], loading: false, error: null })
+      return
+    }
+    setMandates(empty<DebitMandate[]>([]))
+    return onSnapshot(
+      query(collection(db, 'mandates'), where('branchId', '==', branchId)),
+      (snap) => setMandates({ data: snap.docs.map((d) => toMandate(d.id, d.data())), loading: false, error: null }),
+      () => setMandates((s) => ({ ...s, loading: false, error: LOAD_ERROR })),
+    )
+  }, [branchId])
+
   // Only managers see the list of logins (Settings)
   useEffect(() => {
     if (!isManager) {
@@ -258,8 +274,8 @@ export function GymDataProvider({ children }: { children: ReactNode }) {
   }, [isManager])
 
   const value = useMemo(
-    () => ({ branches, branch, setBranch, members, todayLogs, devices, staffList, products, todaySales }),
-    [branches, branch, setBranch, members, todayLogs, devices, staffList, products, todaySales],
+    () => ({ branches, branch, setBranch, members, todayLogs, devices, staffList, products, todaySales, mandates }),
+    [branches, branch, setBranch, members, todayLogs, devices, staffList, products, todaySales, mandates],
   )
   return <GymContext.Provider value={value}>{children}</GymContext.Provider>
 }

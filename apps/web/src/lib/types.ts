@@ -117,6 +117,8 @@ export interface Member {
   deleted: boolean
   /** Home branch. Missing only on records from before branches were set up. */
   branchId: string | null
+  /** True while a failed debit order is unresolved: the member is turned away at the turnstile. */
+  debitBlocked?: boolean
 }
 
 export interface DoorLog {
@@ -259,3 +261,39 @@ export interface Sale {
 
 export const saleItemCount = (s: Pick<Sale, 'lines'>) => s.lines.reduce((n, l) => n + l.qty, 0)
 export const isLowStock = (p: Pick<Product, 'stockQty' | 'lowStockAt'>) => p.lowStockAt > 0 && p.stockQty <= p.lowStockAt
+
+/* ---------------- Debit orders (Netcash) ---------------- */
+
+/**
+ * A recurring debit-order mandate for a member, kept at mandates/{memberId}.
+ * The reference is the Netcash mandate/contract id (or a manual note before Netcash is live).
+ * Collections are run by the backend (Cloud Functions); see docs/debit-orders-scope.md.
+ */
+export interface DebitMandate {
+  memberId: string
+  branchId: string | null
+  reference: string
+  /** Monthly amount collected, in cents. */
+  amountCents: number
+  /** Day of the month the collection runs (1–28). */
+  dayOfMonth: number
+  active: boolean
+  createdAt: number
+}
+
+/** One collection attempt against a member, written by the backend from the Netcash result. */
+export type DebitItemStatus = 'submitted' | 'paid' | 'failed'
+export interface DebitItem {
+  id: string
+  runId: string
+  memberId: string
+  memberName: string
+  memberNumber: number
+  branchId: string | null
+  amountCents: number
+  status: DebitItemStatus
+  /** Netcash reason text on a failure (e.g. "Insufficient funds"). */
+  reason: string
+  at: number
+  date: LocalDate
+}

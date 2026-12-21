@@ -141,6 +141,8 @@ service cloud.firestore {
         && resource.data.deleted == false
         && withAudit()
         && (isManager() || (request.resource.data.deleted == false && onlyAppendsOnePayment()))
+        // Only a manager (or the backend, which bypasses rules) sets the debit-order block.
+        && (isManager() || request.resource.data.get('debitBlocked', false) == resource.data.get('debitBlocked', false))
         && (request.resource.data.fingerprint == resource.data.fingerprint || request.resource.data.deleted == true);
 
       // Check-in PC: only records that a fingerprint was enrolled.
@@ -317,6 +319,35 @@ service cloud.firestore {
         && request.resource.data.deleted == true
         && withAudit();
       allow delete: if false;
+    }
+
+    // ---------- Debit orders (Netcash) ----------
+    function validMandate(d) {
+      return d.memberId is string
+        && d.reference is string && d.reference.size() > 0 && d.reference.size() <= 64
+        && d.amountCents is int && d.amountCents > 0 && d.amountCents <= 10000000
+        && d.dayOfMonth is int && d.dayOfMonth >= 1 && d.dayOfMonth <= 28
+        && d.active is bool
+        && branchExists(d.get('branchId', null))
+        && inMyBranch(d.get('branchId', null));
+    }
+
+    match /mandates/{memberId} {
+      allow read: if isStaff() && inMyBranch(resource.data.get('branchId', null));
+      // Managers set up / change a member's mandate. The backend also writes here (admin SDK bypasses rules).
+      allow create, update: if isManager() && validMandate(request.resource.data) && withAudit();
+      allow delete: if isManager();
+    }
+
+    // Collection runs and per-member results are written only by the backend (Cloud Functions,
+    // admin SDK) from the Netcash result — no client may forge a collection outcome. Managers read them.
+    match /debitRuns/{id} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+    match /debitItems/{id} {
+      allow read: if isStaff() && inMyBranch(resource.data.get('branchId', null));
+      allow write: if false;
     }
 
     // ---------- Audit trail: add-only ----------

@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Ellipsis, Fingerprint, Lock, MessageSquare, Pencil, P
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AccessCalendar } from '../components/member/AccessCalendar'
+import { DebitCard } from '../components/member/DebitCard'
 import { EnrolModal } from '../components/member/EnrolModal'
 import { LogPaymentModal } from '../components/member/LogPaymentModal'
 import { MemberDetailsCard } from '../components/member/MemberDetailsCard'
@@ -188,6 +189,8 @@ export function MemberProfilePage() {
             )}
           </Card>
 
+          <DebitCard member={member} />
+
           <Card className="flex items-center justify-between gap-12 p-20 md:hidden">
             <div className="flex items-center gap-12">
               <span className={cx('flex size-44 items-center justify-center rounded-full', member.fingerprint ? 'bg-green-soft text-green-deep' : 'bg-chip')}>
@@ -232,6 +235,22 @@ export function fingerLabel(f: string): string {
 }
 
 function AccessCard({ info, today, deniedToday }: { info: StatusInfo; today: LocalDate; deniedToday?: DoorLog }) {
+  if (info.status === 'debit') {
+    return (
+      <div className="rounded-card bg-red p-28 max-md:p-22" data-testid="access-card">
+        <div className="flex items-center gap-10 text-14 font-bold tracking-caps uppercase max-md:text-13">
+          <span className="flex size-32 items-center justify-center rounded-full bg-ink text-red max-md:size-28">
+            <Lock size={16} strokeWidth={2.5} />
+          </span>
+          Blocked
+        </div>
+        <div className="mt-18 text-64 leading-92 font-extrabold tracking-tighter stretch-66 tabular max-md:mt-14 max-md:text-52">Debit unpaid</div>
+        <div className="mt-20 border-t border-line-18 pt-16 text-15 font-semibold max-md:mt-12 max-md:pt-12">
+          {info.paidUntil ? `Paid until ${formatFull(info.paidUntil)} · ` : ''}turned away until the debit order is cleared
+        </div>
+      </div>
+    )
+  }
   if (info.paidUntil) {
     return (
       <div className="rounded-card bg-green p-28 shadow-green max-md:p-22" data-testid="access-card">

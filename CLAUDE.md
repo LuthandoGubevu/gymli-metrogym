@@ -59,10 +59,16 @@ one branch and only see it; a member belongs to one home branch (other branches 
 daily cash-up, branch comparison, renewals due, busiest hours; Excel and PDF exports. Front desk see
 amounts on payments (their own today on Today, and on member payment lists), never Accounts.
 
-**Planned (not yet built):** automated recurring **debit-order collection via Netcash** — see
-`docs/debit-orders-scope.md`. This adds a backend (Firebase Cloud Functions), so it changes "No server
-code" in §6 when built. Do not start it until the scope doc's open questions are answered and a milestone
-is approved; until then, "Debit order" stays a payment *method* recorded by hand, not a collection Gymli runs.
+**Debit orders (merchandise, stock, finance now built — see the Accounts/Shop features above and §6):**
+
+**Debit orders (recurring collection via Netcash):** a member can have a **mandate** (`mandates/{memberId}`:
+reference, monthly amount, collection day). The backend (`functions/`, Firebase Cloud Functions) submits
+the orders due each day and applies the Netcash result: a **failed** collection sets `members/{id}.debitBlocked`
+— the member is turned away at the turnstile even while a paid period covers today (reason `Debit order unpaid`,
+§3) — until the arrears are cleared; a **successful** one clears the block and adds a month's period. The
+collection runs against a **simulator** until a Netcash merchant account + service key are configured (that
+costs money / needs an external account, §7). Managers set up mandates and can block/clear by hand; see
+`docs/debit-orders-scope.md`. "Debit order" is also still a payment *method* staff can record by hand.
 
 **Out of scope — do not build:** invoicing/billing, refunds, bookings/classes, reminders, member app,
 address, medical information.
@@ -94,6 +100,8 @@ the audit trail or logs.
    - `Membership ended <date>` (end of the most recent period that ended)
    - `Paid period starts <date>` (member has only future periods; earliest future start)
    - `No paid membership` (member has never had a period)
+   - `Debit order unpaid` (a failed debit order blocks a member who is otherwise paid up — the turnstile
+     uses `entryDecision(periods, today, debitBlocked)`; the membership-only rule is `evaluateAccess`)
 8. Only a **manager** can edit or delete a payment. Every create, edit and delete is kept in
    the audit log (who, when, before, after). Deleted payments are soft-deleted.
 9. Turnstile: on ALLOWED send one relay pulse (configurable, ~500 ms) = one entry.
@@ -132,12 +140,17 @@ implementations.
 - **Check-in app** `apps/checkin`: .NET 8. `Gymli.Checkin.Core` (rules, SQLite store, encrypted
   templates, Firestore REST sync, engine), hardware projects behind `IFingerprintReader`/`ITurnstileRelay`,
   `Gymli.Checkin.App` (Avalonia kiosk; `Tokens.axaml` mirrors the web tokens).
+- **Backend** `functions/`: Firebase Cloud Functions (TypeScript) — the only server code, for Netcash
+  debit-order collection (scheduled submit + signature-verified webhook). Pure logic in `functions/src/lib`
+  is unit-tested; Netcash is behind an adapter with a simulator (no live calls without a service key).
+  Needs the Blaze plan to deploy. Everything else is still serverless.
 - Fingerprint enrolment is started in the web app (`enrolRequests` collection) and done by the check-in PC.
-- Firestore data: `branches`, `members` (with `periods` array, soft-deleted payments), `templates` (ciphertext only),
-  `doorLogs` (written by the PC only), `devices` (heartbeat), `enrolRequests`, `staff`, `audit` (add-only),
-  `counters/members` (one GY-number sequence across branches), `config/bootstrap`.
-- Money: `period.amountCents`, `branches/{id}.prices` (`day`, `m1`, `m3`, `m6`, `m12` in cents). Reports are
-  pure functions in `src/lib/accounts.ts` (unit-tested); exports in `src/lib/export.ts` (exceljs, jspdf, lazy-loaded).
+- Firestore data: `branches`, `members` (with `periods` array, soft-deleted payments, `debitBlocked`), `templates` (ciphertext only),
+  `doorLogs` (written by the PC only), `devices` (heartbeat), `enrolRequests`, `staff` (`canManageStock`), `audit` (add-only),
+  `counters/members` (one GY-number sequence across branches), `config/bootstrap`,
+  `products` + `sales` (shop), `mandates` + `debitRuns` + `debitItems` (debit orders; runs/items written only by the backend).
+- Money: `period.amountCents`, `branches/{id}.prices` (`day`, `m1`, `m3`, `m6`, `m12` in cents), `sales[].totalCents`. Reports are
+  pure functions in `src/lib/accounts.ts` (unit-tested, memberships + merchandise); exports in `src/lib/export.ts` (exceljs, jspdf, lazy-loaded).
 - Branches: one database; every branch-owned doc (`members`, `doorLogs`, `devices`, `enrolRequests`) has
   `branchId`, and `staff.branchId` (null for managers = all branches). `firestore.rules` enforces it
   (front desk queries must filter on `branchId`). The check-in PC reads its branch from its own `staff` doc
@@ -148,7 +161,7 @@ implementations.
 |---|---|
 | Emulator + sample data | `cd apps/web && npm run emulators` then `npm run seed` |
 | Web app on the emulator | `npm run dev:emu` (logins in `scripts/seed.ts`) |
-| Tests | `npm test`, `npm run test:rules`, `cd apps/checkin && dotnet test`, `npm run e2e` |
+| Tests | `npm test`, `npm run test:rules`, `cd apps/checkin && dotnet test`, `cd functions && npm test`, `npm run e2e` |
 | Visual check | `npm run visual` (web) · `dotnet run --project apps/checkin/src/Gymli.Checkin.App -- --screenshots DIR` (kiosk) |
 | Deploy | `docs/deployment.md` |
 

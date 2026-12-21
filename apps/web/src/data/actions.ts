@@ -760,6 +760,77 @@ export async function voidSale(manager: Staff, sale: Sale): Promise<void> {
   })
 }
 
+/* ---------------- Debit orders (Netcash) ---------------- */
+
+export interface DebitMandateInput {
+  reference: string
+  amountCents: number
+  dayOfMonth: number
+  active: boolean
+}
+
+export function checkDebitMandate(m: DebitMandateInput): string | null {
+  if (!m.reference.trim()) return 'Enter the debit-order reference'
+  if (m.reference.trim().length > 64) return 'Keep the reference under 64 characters'
+  if (!Number.isInteger(m.amountCents) || m.amountCents <= 0 || m.amountCents > 10_000_000) return 'Enter the monthly amount'
+  if (!Number.isInteger(m.dayOfMonth) || m.dayOfMonth < 1 || m.dayOfMonth > 28) return 'Collection day must be between 1 and 28'
+  return null
+}
+
+/** Managers set up (or change) a member's recurring debit-order mandate. */
+export async function setDebitMandate(manager: Staff, member: Member, input: DebitMandateInput): Promise<void> {
+  if (manager.role !== 'manager') throw new ActionError('Only a manager can set up a debit order')
+  const err = checkDebitMandate(input)
+  if (err) throw new ActionError(err)
+  if (!member.branchId) throw new ActionError('This member has no branch')
+  const ref = doc(db, 'mandates', member.id)
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref)
+    const auditId = writeAudit(tx, manager, {
+      action: snap.exists() ? 'debit.mandate.update' : 'debit.mandate.create',
+      entity: 'member',
+      entityId: member.id,
+      summary: `${input.active ? 'Set up' : 'Paused'} debit order for ${memberCode(member.number)} · ${formatRand(input.amountCents)}/month`,
+      before: snap.exists() ? snap.data() : null,
+      after: { reference: input.reference.trim(), amountCents: input.amountCents, dayOfMonth: input.dayOfMonth, active: input.active },
+    })
+    tx.set(ref, {
+      memberId: member.id,
+      branchId: member.branchId,
+      reference: input.reference.trim(),
+      amountCents: input.amountCents,
+      dayOfMonth: input.dayOfMonth,
+      active: input.active,
+      ...(snap.exists() ? {} : { createdAt: serverTimestamp() }),
+      updatedAt: serverTimestamp(),
+      lastAuditId: auditId,
+    })
+  })
+}
+
+/**
+ * Block or clear a member's turnstile access for a failed debit order. The backend sets this
+ * automatically from the Netcash result; a manager can also block or clear it by hand (for
+ * example once the arrears are paid at reception).
+ */
+export async function setDebitBlock(manager: Staff, member: Member, blocked: boolean, reason = ''): Promise<void> {
+  if (manager.role !== 'manager') throw new ActionError('Only a manager can change a debit block')
+  const ref = doc(db, 'members', member.id)
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists() || snap.data().deleted) throw new ActionError('This member no longer exists')
+    const auditId = writeAudit(tx, manager, {
+      action: blocked ? 'debit.block' : 'debit.clear',
+      entity: 'member',
+      entityId: member.id,
+      summary: blocked
+        ? `Blocked ${memberCode(member.number)} for an unpaid debit order${reason.trim() ? ` · ${reason.trim()}` : ''}`
+        : `Cleared the debit block for ${memberCode(member.number)}`,
+    })
+    tx.update(ref, { debitBlocked: blocked, updatedAt: serverTimestamp(), lastAuditId: auditId })
+  })
+}
+
 export function authMessage(e: unknown): string {
   const code = (e as { code?: string })?.code ?? ''
   if (e instanceof ActionError) return e.message

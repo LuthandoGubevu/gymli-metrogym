@@ -59,6 +59,18 @@ public static class AccessRules
         return end;
     }
 
+    /// <summary>
+    /// Entry decision at the turnstile: the membership rule plus a debit-order block.
+    /// A member whose recurring debit order failed is turned away even while a paid period
+    /// still covers today — until the arrears are cleared. See CLAUDE.md §3.
+    /// </summary>
+    public static AccessDecision EvaluateEntry(IEnumerable<PeriodDates> periods, DateOnly today, bool debitBlocked)
+    {
+        var d = Evaluate(periods, today);
+        if (debitBlocked && d.Allowed) return AccessDecision.Deny(DeniedReason.Debit, null);
+        return d;
+    }
+
     public static AccessDecision Evaluate(IEnumerable<PeriodDates> periods, DateOnly today)
     {
         var list = periods.ToList();
@@ -88,6 +100,7 @@ public static class AccessRules
         DeniedReason.Ended => $"Membership ended {FormatSmart(date!.Value, today)}",
         DeniedReason.Starts => $"Paid period starts {FormatSmart(date!.Value, today)}",
         DeniedReason.None => "No paid membership",
+        DeniedReason.Debit => "Debit order unpaid",
         _ => "Please see reception",
     };
 
@@ -96,13 +109,14 @@ public static class AccessRules
         DeniedReason.NotRecognised => "not_recognised",
         DeniedReason.Ended => "ended",
         DeniedReason.Starts => "starts",
+        DeniedReason.Debit => "debit",
         _ => "none",
     };
 }
 
 public enum PeriodKind { Day, Days, Months }
 
-public enum DeniedReason { NotRecognised, Ended, Starts, None }
+public enum DeniedReason { NotRecognised, Ended, Starts, None, Debit }
 
 public record PeriodDates(DateOnly Start, DateOnly End, bool Deleted = false);
 

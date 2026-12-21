@@ -1,5 +1,5 @@
 import { Timestamp, type DocumentData } from 'firebase/firestore'
-import type { Branch, Prices, Device, DoorLog, EnrolRequest, Member, Period, Product, Sale, SaleLine, Staff, AuditEntry } from '../lib/types'
+import type { Branch, Prices, DebitItem, DebitMandate, Device, DoorLog, EnrolRequest, Member, Period, Product, Sale, SaleLine, Staff, AuditEntry } from '../lib/types'
 
 export const ms = (v: unknown): number => {
   if (v instanceof Timestamp) return v.toMillis()
@@ -19,6 +19,7 @@ export function toMember(id: string, d: DocumentData): Member {
     createdAt: ms(d.createdAt),
     deleted: !!d.deleted,
     branchId: d.branchId ?? null,
+    debitBlocked: d.debitBlocked === true,
   }
 }
 
@@ -103,6 +104,34 @@ export function toSale(id: string, d: DocumentData): Sale {
     at: ms(d.at),
     date: d.date,
     deleted: !!d.deleted,
+  }
+}
+
+export function toMandate(memberId: string, d: DocumentData): DebitMandate {
+  return {
+    memberId,
+    branchId: d.branchId ?? null,
+    reference: d.reference ?? '',
+    amountCents: d.amountCents ?? 0,
+    dayOfMonth: d.dayOfMonth ?? 1,
+    active: d.active !== false,
+    createdAt: ms(d.createdAt),
+  }
+}
+
+export function toDebitItem(id: string, d: DocumentData): DebitItem {
+  return {
+    id,
+    runId: d.runId ?? '',
+    memberId: d.memberId ?? '',
+    memberName: d.memberName ?? '',
+    memberNumber: d.memberNumber ?? 0,
+    branchId: d.branchId ?? null,
+    amountCents: d.amountCents ?? 0,
+    status: d.status ?? 'submitted',
+    reason: d.reason ?? '',
+    at: ms(d.at),
+    date: d.date,
   }
 }
 

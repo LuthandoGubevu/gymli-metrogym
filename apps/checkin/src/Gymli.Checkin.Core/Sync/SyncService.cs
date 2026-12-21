@@ -243,7 +243,7 @@ public sealed class SyncService
         var fp = d.Fields["fingerprint"] as JsonObject;
         long fpAt = 0;
         if (fp?["enrolledAt"] is JsonValue fv) fpAt = fv.TryGetValue<long>(out var l) ? l : fv.TryGetValue<double>(out var dd) ? (long)dd : 0;
-        return new LocalMember(d.Id, (int)d.Long("number"), d.Str("firstName") ?? "", d.Str("lastName") ?? "", periods, fp is not null, fpAt, d.Bool("deleted"));
+        return new LocalMember(d.Id, (int)d.Long("number"), d.Str("firstName") ?? "", d.Str("lastName") ?? "", periods, fp is not null, fpAt, d.Bool("deleted"), d.Bool("debitBlocked"));
     }
 
     /* ---------------- Door log ---------------- */

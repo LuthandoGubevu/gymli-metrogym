@@ -14,6 +14,7 @@ public class AccessVectorTests
 
     public static IEnumerable<object[]> PeriodEndCases => Cases("periodEnd");
     public static IEnumerable<object[]> AccessCases => Cases("access");
+    public static IEnumerable<object[]> EntryCases => Cases("entry");
     public static IEnumerable<object[]> DefaultStartCases => Cases("defaultStart");
     public static IEnumerable<object[]> GymDateCases => Cases("gymDate");
 
@@ -39,6 +40,27 @@ public class AccessVectorTests
         var v = JsonDocument.Parse(json).RootElement;
         var today = DateOnly.Parse(v.GetProperty("today").GetString()!);
         var d = AccessRules.Evaluate(Periods(v), today);
+        Assert.True(d.Allowed == v.GetProperty("allowed").GetBoolean(), name);
+        if (d.Allowed)
+        {
+            Assert.Equal(DateOnly.Parse(v.GetProperty("paidUntil").GetString()!), d.PaidUntil);
+            Assert.Equal(v.GetProperty("daysLeft").GetInt32(), d.DaysLeft);
+        }
+        else
+        {
+            Assert.Equal(v.GetProperty("reason").GetString(), AccessRules.ReasonCode(d.Reason!.Value));
+            var date = v.GetProperty("date");
+            Assert.Equal(date.ValueKind == JsonValueKind.Null ? null : DateOnly.Parse(date.GetString()!), d.Date);
+            Assert.Equal(v.GetProperty("text").GetString(), AccessRules.DeniedText(d.Reason!.Value, d.Date, today));
+        }
+    }
+
+    [Theory, MemberData(nameof(EntryCases))]
+    public void EvaluateEntry(string name, string json)
+    {
+        var v = JsonDocument.Parse(json).RootElement;
+        var today = DateOnly.Parse(v.GetProperty("today").GetString()!);
+        var d = AccessRules.EvaluateEntry(Periods(v), today, v.GetProperty("blocked").GetBoolean());
         Assert.True(d.Allowed == v.GetProperty("allowed").GetBoolean(), name);
         if (d.Allowed)
         {

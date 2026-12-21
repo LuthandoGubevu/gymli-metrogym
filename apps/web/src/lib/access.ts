@@ -66,13 +66,24 @@ export function paidUntil(periods: readonly PeriodDates[], today: LocalDate): Lo
   return end
 }
 
-export type DeniedReason = 'not_recognised' | 'ended' | 'starts' | 'none'
+export type DeniedReason = 'not_recognised' | 'ended' | 'starts' | 'none' | 'debit'
 
 export type AccessDecision =
   | { allowed: true; paidUntil: LocalDate; daysLeft: number }
   | { allowed: false; reason: Exclude<DeniedReason, 'not_recognised'>; date: LocalDate | null }
 
-/** May this member enter today? */
+/**
+ * Entry decision at the turnstile: the membership rule, plus a debit-order block.
+ * A member whose recurring debit order failed is turned away even while a paid period
+ * still covers today — until the arrears are cleared. See CLAUDE.md §3 and docs/debit-orders-scope.md.
+ */
+export function entryDecision(periods: readonly PeriodDates[], today: LocalDate, debitBlocked: boolean): AccessDecision {
+  const d = evaluateAccess(periods, today)
+  if (debitBlocked && d.allowed) return { allowed: false, reason: 'debit', date: null }
+  return d
+}
+
+/** May this member enter today? (Membership periods only — the turnstile uses entryDecision.) */
 export function evaluateAccess(periods: readonly PeriodDates[], today: LocalDate): AccessDecision {
   const until = paidUntil(periods, today)
   if (until) return { allowed: true, paidUntil: until, daysLeft: diffDays(today, until) }
@@ -98,6 +109,8 @@ export function deniedText(reason: DeniedReason, date: LocalDate | null, today: 
       return `Paid period starts ${formatSmart(date!, today)}`
     case 'none':
       return 'No paid membership'
+    case 'debit':
+      return 'Debit order unpaid'
   }
 }
 
@@ -107,7 +120,7 @@ export function defaultStartDate(periods: readonly PeriodDates[], today: LocalDa
   return until ? addDays(until, 1) : today
 }
 
-export type MemberStatus = 'paid' | 'ending' | 'locked' | 'future' | 'none'
+export type MemberStatus = 'paid' | 'ending' | 'locked' | 'future' | 'none' | 'debit'
 
 export interface StatusInfo {
   status: MemberStatus
@@ -119,8 +132,12 @@ export interface StatusInfo {
   startsOn: LocalDate | null
 }
 
-export function memberStatus(periods: readonly PeriodDates[], today: LocalDate): StatusInfo {
+export function memberStatus(periods: readonly PeriodDates[], today: LocalDate, debitBlocked = false): StatusInfo {
   const d = evaluateAccess(periods, today)
+  if (d.allowed && debitBlocked) {
+    // Paid up, but the debit order failed: a hard block until arrears clear.
+    return { status: 'debit', paidUntil: d.paidUntil, daysLeft: d.daysLeft, endedOn: null, startsOn: null }
+  }
   if (d.allowed) {
     return {
       status: d.daysLeft <= ENDING_SOON_DAYS ? 'ending' : 'paid',

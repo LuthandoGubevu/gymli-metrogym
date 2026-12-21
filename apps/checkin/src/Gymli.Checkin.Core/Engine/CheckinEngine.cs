@@ -152,7 +152,7 @@ public sealed class CheckinEngine
         }
         else
         {
-            var d = AccessRules.Evaluate(member.Periods, today);
+            var d = AccessRules.EvaluateEntry(member.Periods, today, member.DebitBlocked);
             if (d.Allowed)
             {
                 var until = d.PaidUntil!.Value;
