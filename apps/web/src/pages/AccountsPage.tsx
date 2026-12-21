@@ -4,28 +4,33 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Card, CardTitle, cx, EmptyState, ErrorNote, PageHeader, SkeletonRows } from '../components/ui'
 import { useToast } from '../components/ui/Toast'
-import { toDoorLog, toMember } from '../data/convert'
+import { toDoorLog, toMember, toProduct, toSale } from '../data/convert'
 import { useGym, useStaff, useToday } from '../data/store'
 import {
   branchSummary,
   cashUp,
   formatRand,
   hourHeatmap,
+  incomeSummary,
   inRange,
+  monthlyIncome,
   paymentRows,
   renewalsDue,
+  salesInRange,
+  stockValue,
   totals,
   type CashUpRow,
+  type MonthIncome,
   type PaymentRow,
   type RenewalDue,
 } from '../lib/accounts'
 import { addDays, diffDays, formatDayMonth, formatFull, makeDate, parseDate, weekdayMon0, type LocalDate } from '../lib/dates'
 import { exportExcel, exportPdf, type ExportColumn, type ExportSpec } from '../lib/export'
 import { db } from '../lib/firebase'
-import { formatCellphone, memberCode, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type Branch, type DoorLog, type Member } from '../lib/types'
+import { formatCellphone, memberCode, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type Branch, type DoorLog, type Member, type Product, type Sale } from '../lib/types'
 
 type Preset = 'today' | 'week' | 'month' | 'lastMonth' | 'custom'
-type Tab = 'payments' | 'cashup' | 'branches' | 'renewals' | 'hours'
+type Tab = 'income' | 'payments' | 'cashup' | 'branches' | 'renewals' | 'hours'
 
 const PRESETS: { id: Preset; label: string }[] = [
   { id: 'today', label: 'Today' },
@@ -36,6 +41,7 @@ const PRESETS: { id: Preset; label: string }[] = [
 ]
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'income', label: 'Income' },
   { id: 'payments', label: 'Payments' },
   { id: 'cashup', label: 'Daily cash-up' },
   { id: 'branches', label: 'Branches' },
@@ -76,6 +82,35 @@ function useAllMembers() {
   return state
 }
 
+/** Till sales within a date range, across branches (managers only; scope-filtered in the page). */
+function useSalesInRange(from: LocalDate, to: LocalDate) {
+  const [state, setState] = useState<{ data: Sale[]; loading: boolean; error: string | null }>({ data: [], loading: true, error: null })
+  useEffect(() => {
+    setState((s) => ({ ...s, loading: true }))
+    return onSnapshot(
+      query(collection(db, 'sales'), where('date', '>=', from), where('date', '<=', to)),
+      (snap) => setState({ data: snap.docs.map((d) => toSale(d.id, d.data())).filter((s) => !s.deleted), loading: false, error: null }),
+      () => setState({ data: [], loading: false, error: 'Could not load sales. Check the internet connection.' }),
+    )
+  }, [from, to])
+  return state
+}
+
+/** All products across branches (for stock value). */
+function useAllProducts() {
+  const [state, setState] = useState<{ data: Product[]; loading: boolean }>({ data: [], loading: true })
+  useEffect(
+    () =>
+      onSnapshot(
+        collection(db, 'products'),
+        (snap) => setState({ data: snap.docs.map((d) => toProduct(d.id, d.data())), loading: false }),
+        () => setState({ data: [], loading: false }),
+      ),
+    [],
+  )
+  return state
+}
+
 const rangeText = (from: LocalDate, to: LocalDate) => (from === to ? formatFull(from) : `${formatFull(from)} – ${formatFull(to)}`)
 
 export function AccountsPage() {
@@ -92,10 +127,14 @@ export function AccountsPage() {
   const [from, to] = preset === 'custom' ? (custom[0] <= custom[1] ? custom : [custom[1], custom[0]]) : rangeFor(preset, today)
   const scopeName = scope === 'all' ? 'All branches' : (branch?.name ?? '')
   const branchName = useMemo(() => Object.fromEntries(branches.data.map((b) => [b.id, b.name])), [branches.data])
+  const salesState = useSalesInRange(from, to)
+  const allProducts = useAllProducts()
   const scoped = useMemo(() => (scope === 'all' ? all.data : all.data.filter((m) => m.branchId === branch?.id)), [all.data, scope, branch?.id])
   const rows = useMemo(() => inRange(paymentRows(scoped), from, to), [scoped, from, to])
+  const scopedSales = useMemo(() => (scope === 'all' ? salesState.data : salesState.data.filter((s) => s.branchId === branch?.id)), [salesState.data, scope, branch?.id])
+  const scopedProducts = useMemo(() => (scope === 'all' ? allProducts.data : allProducts.data.filter((p) => p.branchId === branch?.id)), [allProducts.data, scope, branch?.id])
   const t = totals(rows)
-  const cashUpRows = useMemo(() => cashUp(rows), [rows])
+  const cashUpRows = useMemo(() => cashUp(rows, scopedSales), [rows, scopedSales])
 
   if (staff.role !== 'manager')
     return (
@@ -163,6 +202,8 @@ export function AccountsPage() {
         <Card className="p-28">
           <SkeletonRows rows={6} />
         </Card>
+      ) : tab === 'income' ? (
+        <IncomeReport payments={rows} sales={scopedSales} products={scopedProducts} subtitle={subtitle} from={from} to={to} onExport={run} />
       ) : tab === 'payments' ? (
         <PaymentsTable rows={rows} showBranch={scope === 'all'} branchName={branchName} subtitle={subtitle} from={from} to={to} totalsCents={t.cents} onExport={run} />
       ) : tab === 'cashup' ? (
@@ -372,6 +413,87 @@ function PaymentsTable(props: {
   )
 }
 
+/* ---------------- Income (memberships + merchandise) ---------------- */
+
+function IncomeReport({ payments, sales, products, subtitle, from, to, onExport }: { payments: PaymentRow[]; sales: Sale[]; products: Product[]; subtitle: string; from: LocalDate; to: LocalDate; onExport: Exporter }) {
+  const rangeSales = useMemo(() => salesInRange(sales, from, to), [sales, from, to])
+  const inc = useMemo(() => incomeSummary(payments, rangeSales), [payments, rangeSales])
+  const months = useMemo(() => monthlyIncome(payments, rangeSales), [payments, rangeSales])
+  const stock = useMemo(() => stockValue(products), [products])
+
+  const columns: ExportColumn<MonthIncome>[] = [
+    { header: 'Month', value: (r) => r.label, width: 16 },
+    { header: 'Memberships', value: (r) => r.membershipCents, type: 'money' },
+    { header: 'Merchandise', value: (r) => r.merchandiseCents, type: 'money' },
+    { header: 'Total', value: (r) => r.totalCents, type: 'money' },
+  ]
+  const sum = (f: (r: MonthIncome) => number) => months.reduce((s, r) => s + f(r), 0)
+  const foot = ['Total', sum((r) => r.membershipCents), sum((r) => r.merchandiseCents), sum((r) => r.totalCents)]
+  const spec: ExportSpec<MonthIncome> = { file: `gymli-income-${from}-to-${to}`, title: 'Income', subtitle, columns, rows: months, totals: foot }
+
+  return (
+    <Card className="p-28 max-md:p-18">
+      <ReportHead title="Income">
+        <ExportButtons disabled={months.length === 0} onExcel={() => onExport('xlsx', spec)} onPdf={() => onExport('pdf', spec)} />
+      </ReportHead>
+      <div className="grid grid-cols-4 gap-16 max-md:grid-cols-2">
+        <Tile label="Total income" value={formatRand(inc.totalCents)} sub={subtitle} strong />
+        <Tile label="Memberships" value={formatRand(inc.membershipCents)} sub={`${payments.length} payment${payments.length === 1 ? '' : 's'}`} />
+        <Tile label="Merchandise" value={formatRand(inc.merchandiseCents)} sub={`${rangeSales.length} sale${rangeSales.length === 1 ? '' : 's'}`} />
+        <Tile label="Stock on hand" value={formatRand(stock.cents)} sub={`${stock.items} item${stock.items === 1 ? '' : 's'} · retail value`} />
+      </div>
+
+      <div className="mt-18 mb-6 text-14 font-semibold text-ink-2">By method (memberships + merchandise)</div>
+      <div className="grid grid-cols-4 gap-8 max-md:grid-cols-2">
+        {PAYMENT_METHODS.map((m) => (
+          <div key={m} className="rounded-tile bg-field px-16 py-12">
+            <div className="text-12 text-muted">{PAYMENT_METHOD_LABEL[m]}</div>
+            <div className="text-20 font-bold tabular">{formatRand(inc.byMethod[m])}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-20 mb-6 text-14 font-semibold text-ink-2">Monthly income</div>
+      {months.length === 0 ? (
+        <EmptyState icon={Wallet} title="No income in this period">
+          Memberships and sales show here once they are logged.
+        </EmptyState>
+      ) : (
+        <div className="-mx-10 overflow-x-auto">
+          <table className="w-full tabular">
+            <thead>
+              <tr>
+                <th className={th}>Month</th>
+                <th className={cx(th, 'text-right')}>Memberships</th>
+                <th className={cx(th, 'text-right')}>Merchandise</th>
+                <th className={cx(th, 'text-right')}>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {months.map((r) => (
+                <tr key={r.month} className="hover:bg-white">
+                  <td className={cx(td, 'font-semibold')}>{r.label}</td>
+                  <td className={cx(td, 'text-right')}>{formatRand(r.membershipCents)}</td>
+                  <td className={cx(td, 'text-right', r.merchandiseCents === 0 && 'text-faint')}>{formatRand(r.merchandiseCents)}</td>
+                  <td className={cx(td, 'text-right font-bold')}>{formatRand(r.totalCents)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="font-extrabold">
+                <td className={td}>Total</td>
+                <td className={cx(td, 'text-right')}>{formatRand(sum((r) => r.membershipCents))}</td>
+                <td className={cx(td, 'text-right')}>{formatRand(sum((r) => r.merchandiseCents))}</td>
+                <td className={cx(td, 'text-right text-16')}>{formatRand(sum((r) => r.totalCents))}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </Card>
+  )
+}
+
 /* ---------------- Daily cash-up ---------------- */
 
 function CashUpTable({ rows, subtitle, from, to, onExport }: { rows: CashUpRow[]; subtitle: string; from: LocalDate; to: LocalDate; onExport: Exporter }) {
@@ -380,7 +502,7 @@ function CashUpTable({ rows, subtitle, from, to, onExport }: { rows: CashUpRow[]
     { header: 'Staff', value: (r) => r.staff.name, width: 22 },
     ...PAYMENT_METHODS.map((m) => ({ header: PAYMENT_METHOD_LABEL[m], value: (r: CashUpRow) => r.byMethod[m], type: 'money' as const })),
     { header: 'Total', value: (r) => r.total, type: 'money' },
-    { header: 'Payments', value: (r) => r.count, type: 'number', width: 10 },
+    { header: 'Items', value: (r) => r.count, type: 'number', width: 10 },
   ]
   const sum = (f: (r: CashUpRow) => number) => rows.reduce((s, r) => s + f(r), 0)
   const foot = ['Total', '', ...PAYMENT_METHODS.map((m) => sum((r) => r.byMethod[m])), sum((r) => r.total), sum((r) => r.count)]
@@ -391,7 +513,7 @@ function CashUpTable({ rows, subtitle, from, to, onExport }: { rows: CashUpRow[]
       <ReportHead title="Daily cash-up">
         <ExportButtons disabled={rows.length === 0} onExcel={() => onExport('xlsx', spec)} onPdf={() => onExport('pdf', spec)} />
       </ReportHead>
-      <p className="mb-12 text-14 text-muted">What each staff member took per day, by how it was paid. Check the cash column against the till.</p>
+      <p className="mb-12 text-14 text-muted">What each staff member took per day — memberships and shop sales — by how it was paid. Check the cash column against the till.</p>
       {rows.length === 0 ? (
         <EmptyState icon={Wallet} title="Nothing to cash up">No payments in this period.</EmptyState>
       ) : (
@@ -407,7 +529,7 @@ function CashUpTable({ rows, subtitle, from, to, onExport }: { rows: CashUpRow[]
                   </th>
                 ))}
                 <th className={cx(th, 'text-right')}>Total</th>
-                <th className={cx(th, 'text-right')}>Payments</th>
+                <th className={cx(th, 'text-right')}>Items</th>
               </tr>
             </thead>
             <tbody>

@@ -3,8 +3,8 @@
  * in each member's periods) and door logs, so they are easy to test.
  */
 import { paidUntil, periodLabel, type PeriodKind } from './access'
-import { addDays, dateAtGym, diffDays, timeAtGym, weekdayMon0, type LocalDate } from './dates'
-import { PAYMENT_METHODS, type Actor, type Branch, type DoorLog, type Member, type PaymentMethod, type Period, type PriceKey, type Prices } from './types'
+import { addDays, dateAtGym, diffDays, formatMonthShortYear, timeAtGym, weekdayMon0, type LocalDate } from './dates'
+import { PAYMENT_METHODS, SHOP_METHODS, type Actor, type Branch, type DoorLog, type Member, type PaymentMethod, type Period, type PriceKey, type Prices, type Product, type Sale, type ShopMethod } from './types'
 
 /* ---------------- Rands ---------------- */
 
@@ -142,22 +142,136 @@ export interface CashUpRow {
   total: number
 }
 
-/** One row per day and staff member: what they took, by method. Newest day first. */
-export function cashUp(rows: readonly PaymentRow[]): CashUpRow[] {
+/**
+ * One row per day and staff member: what they took, by method — memberships and (optional)
+ * merchandise sales together, so the cash column can be checked against the till. Newest day first.
+ */
+export function cashUp(rows: readonly PaymentRow[], sales: readonly Sale[] = []): CashUpRow[] {
   const map = new Map<string, CashUpRow>()
-  for (const r of rows) {
-    const key = `${r.date}|${r.loggedBy.uid}`
+  const rowFor = (date: LocalDate, staff: Actor) => {
+    const key = `${date}|${staff.uid}`
     let row = map.get(key)
     if (!row) {
-      row = { date: r.date, staff: r.loggedBy, byMethod: { cash: 0, card: 0, eft: 0, debit_order: 0, unknown: 0 }, count: 0, total: 0 }
+      row = { date, staff, byMethod: { cash: 0, card: 0, eft: 0, debit_order: 0, unknown: 0 }, count: 0, total: 0 }
       map.set(key, row)
     }
+    return row
+  }
+  for (const r of rows) {
+    const row = rowFor(r.date, r.loggedBy)
     row.count++
     const c = r.amountCents ?? 0
     row.byMethod[r.method ?? 'unknown'] += c
     row.total += c
   }
+  for (const s of sales) {
+    if (s.deleted) continue
+    const row = rowFor(s.date, s.soldBy)
+    row.count++
+    row.byMethod[s.method] += s.totalCents
+    row.total += s.totalCents
+  }
   return [...map.values()].sort((a, b) => b.date.localeCompare(a.date) || a.staff.name.localeCompare(b.staff.name))
+}
+
+/* ---------------- Shop income (merchandise) ---------------- */
+
+export interface SalesTotals {
+  count: number
+  cents: number
+  byMethod: Record<ShopMethod, { count: number; cents: number }>
+}
+
+/** Till sales within a date range (both days included); voided sales excluded. */
+export const salesInRange = (sales: readonly Sale[], from: LocalDate, to: LocalDate) => sales.filter((s) => !s.deleted && s.date >= from && s.date <= to)
+
+export function salesTotals(sales: readonly Sale[]): SalesTotals {
+  const byMethod = Object.fromEntries(SHOP_METHODS.map((m) => [m, { count: 0, cents: 0 }])) as SalesTotals['byMethod']
+  const t: SalesTotals = { count: 0, cents: 0, byMethod }
+  for (const s of sales) {
+    if (s.deleted) continue
+    t.count++
+    t.cents += s.totalCents
+    t.byMethod[s.method].count++
+    t.byMethod[s.method].cents += s.totalCents
+  }
+  return t
+}
+
+/** Retail value of the stock on hand (price × quantity on hand). */
+export function stockValue(products: readonly Product[]): { cents: number; items: number; lines: number } {
+  let cents = 0
+  let items = 0
+  let lines = 0
+  for (const p of products) {
+    cents += p.priceCents * p.stockQty
+    items += p.stockQty
+    if (p.stockQty > 0) lines++
+  }
+  return { cents, items, lines }
+}
+
+/* ---------------- Income (memberships + merchandise) ---------------- */
+
+export interface IncomeSummary {
+  membershipCents: number
+  merchandiseCents: number
+  totalCents: number
+  /** Combined takings per method (memberships + merchandise). */
+  byMethod: Record<MethodKey, number>
+}
+
+export function incomeSummary(payments: readonly PaymentRow[], sales: readonly Sale[]): IncomeSummary {
+  const byMethod: Record<MethodKey, number> = { cash: 0, card: 0, eft: 0, debit_order: 0, unknown: 0 }
+  let membershipCents = 0
+  let merchandiseCents = 0
+  for (const r of payments)
+    if (r.amountCents !== null) {
+      membershipCents += r.amountCents
+      byMethod[r.method ?? 'unknown'] += r.amountCents
+    }
+  for (const s of sales)
+    if (!s.deleted) {
+      merchandiseCents += s.totalCents
+      byMethod[s.method] += s.totalCents
+    }
+  return { membershipCents, merchandiseCents, totalCents: membershipCents + merchandiseCents, byMethod }
+}
+
+export interface MonthIncome {
+  /** "YYYY-MM" */
+  month: string
+  label: string
+  membershipCents: number
+  merchandiseCents: number
+  totalCents: number
+}
+
+/** Income per calendar month (gym dates), memberships and merchandise split out. Newest month first. */
+export function monthlyIncome(payments: readonly PaymentRow[], sales: readonly Sale[]): MonthIncome[] {
+  const map = new Map<string, MonthIncome>()
+  const bucket = (date: LocalDate) => {
+    const month = date.slice(0, 7)
+    let m = map.get(month)
+    if (!m) {
+      m = { month, label: formatMonthShortYear(`${month}-01`), membershipCents: 0, merchandiseCents: 0, totalCents: 0 }
+      map.set(month, m)
+    }
+    return m
+  }
+  for (const r of payments)
+    if (r.amountCents !== null) {
+      const m = bucket(r.date)
+      m.membershipCents += r.amountCents
+      m.totalCents += r.amountCents
+    }
+  for (const s of sales)
+    if (!s.deleted) {
+      const m = bucket(s.date)
+      m.merchandiseCents += s.totalCents
+      m.totalCents += s.totalCents
+    }
+  return [...map.values()].sort((a, b) => b.month.localeCompare(a.month))
 }
 
 /* ---------------- Branch comparison ---------------- */

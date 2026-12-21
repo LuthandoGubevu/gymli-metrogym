@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { Button, cx } from '../ui'
 import { useToast } from '../ui/Toast'
@@ -19,6 +19,13 @@ export function CheckoutModal({ open, onClose, branchId, lines, totalCents, onSo
   const [method, setMethod] = useState<ShopMethod>('cash')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // Reset to Cash each time the till opens, so the previous sale's method is never carried over.
+  useEffect(() => {
+    if (!open) return
+    setMethod('cash')
+    setError(null)
+  }, [open])
 
   async function confirm() {
     setSaving(true)
