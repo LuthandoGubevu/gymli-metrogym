@@ -5,7 +5,9 @@ Checked with `npm run visual` (web, 1440 and 390) and `Gymli.Checkin --screensho
 
 | Where | Design | Built | Why |
 |---|---|---|---|
-| Top nav + rail | 3 items: Today, Members, Check-in screen | Today, Members, **Door log** (scroll icon) | The brief requires a Door log screen; the design has none. Check-in screen removed (see below). Same pill/rail style. |
+| Top nav + rail | 3 items: Today, Members, Check-in screen | Today, Members, **Door log** (scroll icon), **Shop** (bag icon), and Accounts for managers | The brief requires a Door log screen and a point-of-sale; the design has neither. Check-in screen removed (see below). Same pill/rail style. |
+| Shop (new) | — | Point-of-sale: product grid (price, stock, yellow "N left" / red "Sold out" pills, manager edit pencil), a Basket with quantity steppers, a "Take payment" modal (cash/card/EFT, like Log payment), and a "Sales today" card (takings by method + receipts, manager can void a sale) | Not in the design. MetroGym requirement (merchandise sales); reuses the card, tile, pill and modal styles. |
+| Add / edit product (new) | — | Manager modal (name, price, code, stock on hand, low-stock warning, on-sale toggle), in the Log-payment modal style | Not in the design; extends the existing modal and field styles. |
 | Rail | Settings icon for everyone | Settings shown to **managers only** | Only managers manage staff, import and audit. |
 | Top nav search | Empty grey circle | Search icon; opens Members with the search box focused | Design shows an unlabelled circle; a search icon makes its job clear. |
 | "Check-in screen" (05a–c) | Kiosk is shown as a screen of the product | No check-in screen by default: members only scan their finger. The web page is removed; turnstile status (online, reader, relay) is in Settings → Check-in PCs and the header chip; scans are on Today and Door log. The kiosk screens stay available with `"Display": "kiosk"`. | Gym's decision (Oct 2026): no screen at the turnstile. |

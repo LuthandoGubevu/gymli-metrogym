@@ -19,12 +19,12 @@ import {
   type DocumentReference,
 } from 'firebase/firestore'
 import { periodEnd, periodLabel, type PeriodKind } from '../lib/access'
-import { formatDayMonth, isValidDate, type LocalDate } from '../lib/dates'
+import { formatDayMonth, isValidDate, todayAtGym, type LocalDate } from '../lib/dates'
 import { db, firebaseConfig, useEmulator } from '../lib/firebase'
 import { checkId, checkSaId, cleanId, type IdType } from '../lib/idNumber'
 import { formatRand } from '../lib/accounts'
-import { memberCode, PAYMENT_METHOD_LABEL, type Prices, type Member, type MemberDetails, type MemberIdentity, type PaymentMethod, type Period, type Role, type Staff } from '../lib/types'
-import { toMember } from './convert'
+import { memberCode, PAYMENT_METHOD_LABEL, SHOP_METHODS, saleItemCount, type Prices, type Member, type MemberDetails, type MemberIdentity, type PaymentMethod, type Period, type Product, type Sale, type SaleLine, type ShopMethod, type Role, type Staff } from '../lib/types'
+import { toMember, toProduct } from './convert'
 
 export class ActionError extends Error {}
 
@@ -558,6 +558,159 @@ export async function setUpFirstBranch(manager: Staff, name: string): Promise<st
     await batch.commit()
   }
   return branchId
+}
+
+/* ---------------- Shop: products & sales ---------------- */
+
+export interface ProductInput {
+  name: string
+  sku: string
+  /** Price in cents */
+  priceCents: number
+  /** On-hand count. Managers set the opening stock; sales and stock receipts change it after. */
+  stockQty: number
+  /** Warn at or below this; 0 = never */
+  lowStockAt: number
+  active: boolean
+}
+
+export function checkProduct(p: ProductInput): string | null {
+  if (!p.name.trim()) return 'Enter a product name'
+  if (p.name.trim().length > 80) return 'Keep the name under 80 characters'
+  if (p.sku.length > 40) return 'Keep the code under 40 characters'
+  if (!Number.isInteger(p.priceCents) || p.priceCents < 0 || p.priceCents > 10_000_000) return 'Enter a price'
+  if (!Number.isInteger(p.stockQty) || p.stockQty < 0 || p.stockQty > 1_000_000) return 'Enter the stock on hand'
+  if (!Number.isInteger(p.lowStockAt) || p.lowStockAt < 0 || p.lowStockAt > 1_000_000) return 'Check the low-stock number'
+  return null
+}
+
+const productData = (p: ProductInput) => ({
+  name: p.name.trim(),
+  sku: p.sku.trim(),
+  priceCents: p.priceCents,
+  lowStockAt: p.lowStockAt,
+  active: p.active,
+})
+
+/** Managers add products to the branch price list. */
+export async function addProduct(manager: Staff, branchId: string, input: ProductInput): Promise<string> {
+  if (manager.role !== 'manager') throw new ActionError('Only a manager can add a product')
+  const err = checkProduct(input)
+  if (err) throw new ActionError(err)
+  const ref = doc(collection(db, 'products'))
+  await runTransaction(db, async (tx) => {
+    const auditId = writeAudit(tx, manager, {
+      action: 'product.create',
+      entity: 'product',
+      entityId: ref.id,
+      summary: `Added product ${input.name.trim()} (${formatRand(input.priceCents)}), ${input.stockQty} in stock`,
+      after: { ...productData(input), stockQty: input.stockQty, branchId },
+    })
+    tx.set(ref, {
+      ...productData(input),
+      stockQty: input.stockQty,
+      branchId,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      lastAuditId: auditId,
+    })
+  })
+  return ref.id
+}
+
+/** Managers edit a product's details (and may correct stock directly). */
+export async function updateProduct(manager: Staff, product: Product, input: ProductInput): Promise<void> {
+  if (manager.role !== 'manager') throw new ActionError('Only a manager can change a product')
+  const err = checkProduct(input)
+  if (err) throw new ActionError(err)
+  const ref = doc(db, 'products', product.id)
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists()) throw new ActionError('This product no longer exists')
+    const before = toProduct(snap.id, snap.data())
+    const auditId = writeAudit(tx, manager, {
+      action: 'product.update',
+      entity: 'product',
+      entityId: product.id,
+      summary: `Changed product ${input.name.trim()}`,
+      before,
+      after: { ...productData(input), stockQty: input.stockQty, branchId: before.branchId },
+    })
+    tx.update(ref, { ...productData(input), stockQty: input.stockQty, updatedAt: serverTimestamp(), lastAuditId: auditId })
+  })
+}
+
+/** One item in the till basket. */
+export interface CartItem {
+  productId: string
+  qty: number
+}
+
+/**
+ * Records a till sale and decrements stock in one transaction, so stock stays correct even
+ * when two tills sell the last item at the same time. Any signed-in staff can sell.
+ */
+export async function recordSale(staff: Staff, branchId: string, cart: CartItem[], method: ShopMethod): Promise<Sale> {
+  if (cart.length === 0) throw new ActionError('Add at least one item')
+  if (!SHOP_METHODS.includes(method)) throw new ActionError('Choose how they paid')
+  // Merge duplicate lines so a product is read and written once.
+  const qtyByProduct = new Map<string, number>()
+  for (const c of cart) {
+    if (!Number.isInteger(c.qty) || c.qty < 1) throw new ActionError('Check the quantities')
+    qtyByProduct.set(c.productId, (qtyByProduct.get(c.productId) ?? 0) + c.qty)
+  }
+  const items = [...qtyByProduct.entries()].map(([productId, qty]) => ({ productId, qty }))
+  const saleRef = doc(collection(db, 'sales'))
+  return runTransaction(db, async (tx) => {
+    const snaps = await Promise.all(items.map((it) => tx.get(doc(db, 'products', it.productId))))
+    const lines: SaleLine[] = []
+    const newStock: number[] = []
+    for (const [i, it] of items.entries()) {
+      const snap = snaps[i]
+      if (!snap.exists() || snap.data().active === false) throw new ActionError('A product is no longer on sale')
+      const p = toProduct(snap.id, snap.data())
+      if (p.branchId !== branchId) throw new ActionError('A product is from another branch')
+      if (it.qty > p.stockQty) throw new ActionError(`Only ${p.stockQty} × ${p.name} left in stock`)
+      lines.push({ productId: p.id, name: p.name, sku: p.sku, priceCents: p.priceCents, qty: it.qty, lineCents: p.priceCents * it.qty })
+      newStock.push(p.stockQty - it.qty)
+    }
+    const totalCents = lines.reduce((n, l) => n + l.lineCents, 0)
+    const sale = { branchId, lines, totalCents, method, soldBy: actorOf(staff), at: Date.now(), date: todayAtGym() }
+    const auditId = writeAudit(tx, staff, {
+      action: 'sale.create',
+      entity: 'sale',
+      entityId: saleRef.id,
+      summary: `Sold ${saleItemCount(sale)} item(s), ${formatRand(totalCents)} (${PAYMENT_METHOD_LABEL[method]})`,
+      after: sale,
+    })
+    for (const [i, it] of items.entries()) {
+      tx.update(doc(db, 'products', it.productId), {
+        stockQty: newStock[i],
+        updatedAt: serverTimestamp(),
+        lastAuditId: auditId,
+      })
+    }
+    tx.set(saleRef, { ...sale, lastAuditId: auditId })
+    return { id: saleRef.id, ...sale }
+  })
+}
+
+/** Manager only: void a mistaken sale (soft delete). Does not put stock back automatically. */
+export async function voidSale(manager: Staff, sale: Sale): Promise<void> {
+  if (manager.role !== 'manager') throw new ActionError('Only a manager can void a sale')
+  const ref = doc(db, 'sales', sale.id)
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists() || snap.data().deleted) throw new ActionError('This sale is already gone')
+    const auditId = writeAudit(tx, manager, {
+      action: 'sale.void',
+      entity: 'sale',
+      entityId: sale.id,
+      summary: `Voided a sale of ${formatRand(sale.totalCents)}`,
+      before: snap.data(),
+    })
+    tx.update(ref, { deleted: true, updatedAt: serverTimestamp(), lastAuditId: auditId })
+  })
 }
 
 export function authMessage(e: unknown): string {

@@ -1,5 +1,5 @@
 import { Timestamp, type DocumentData } from 'firebase/firestore'
-import type { Branch, Prices, Device, DoorLog, EnrolRequest, Member, Period, Staff, AuditEntry } from '../lib/types'
+import type { Branch, Prices, Device, DoorLog, EnrolRequest, Member, Period, Product, Sale, SaleLine, Staff, AuditEntry } from '../lib/types'
 
 export const ms = (v: unknown): number => {
   if (v instanceof Timestamp) return v.toMillis()
@@ -75,6 +75,34 @@ export function toEnrol(id: string, d: DocumentData): EnrolRequest {
     message: d.message ?? '',
     requestedBy: d.requestedBy,
     createdAt: ms(d.createdAt),
+  }
+}
+
+export function toProduct(id: string, d: DocumentData): Product {
+  return {
+    id,
+    branchId: d.branchId ?? null,
+    name: d.name ?? '',
+    sku: d.sku ?? '',
+    priceCents: d.priceCents ?? 0,
+    stockQty: d.stockQty ?? 0,
+    lowStockAt: d.lowStockAt ?? 0,
+    active: d.active !== false,
+    createdAt: ms(d.createdAt),
+  }
+}
+
+export function toSale(id: string, d: DocumentData): Sale {
+  return {
+    id,
+    branchId: d.branchId ?? null,
+    lines: ((d.lines ?? []) as SaleLine[]).map((l) => ({ ...l })),
+    totalCents: d.totalCents ?? 0,
+    method: d.method,
+    soldBy: d.soldBy,
+    at: ms(d.at),
+    date: d.date,
+    deleted: !!d.deleted,
   }
 }
 

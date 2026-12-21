@@ -202,3 +202,55 @@ export function formatCellphone(c: string): string {
 /** Heartbeat every 15 s; 60 s leaves room for a few missed beats and a PC clock that is slightly off. */
 export const DEVICE_ONLINE_MS = 60_000
 export const isDeviceOnline = (d: Device | undefined, now: number) => !!d && now - d.lastSeenAt < DEVICE_ONLINE_MS
+
+/* ---------------- Shop: products & sales ---------------- */
+
+/** Till payments: cash, card or EFT. No debit order at the till. */
+export type ShopMethod = Extract<PaymentMethod, 'cash' | 'card' | 'eft'>
+export const SHOP_METHODS: ShopMethod[] = ['cash', 'card', 'eft']
+
+/** Default low-stock threshold for a new product (staff can change it). */
+export const LOW_STOCK_DEFAULT = 5
+
+/** A thing the gym sells at reception (water, shakes, gloves, a day towel …). */
+export interface Product {
+  id: string
+  branchId: string | null
+  name: string
+  /** Short code or barcode; optional, not forced unique. */
+  sku: string
+  priceCents: number
+  stockQty: number
+  /** Warn when stock is at or below this. 0 = never warn. */
+  lowStockAt: number
+  active: boolean
+  createdAt: number
+}
+
+/** One line on a till sale. Name/sku/price are snapshotted so old receipts never change. */
+export interface SaleLine {
+  productId: string
+  name: string
+  sku: string
+  /** Unit price at the time of sale, in cents. */
+  priceCents: number
+  qty: number
+  /** priceCents × qty */
+  lineCents: number
+}
+
+export interface Sale {
+  id: string
+  branchId: string | null
+  lines: SaleLine[]
+  totalCents: number
+  method: ShopMethod
+  soldBy: Actor
+  at: number
+  date: LocalDate
+  /** Manager soft-delete (a mistaken sale); kept out of totals. */
+  deleted?: boolean
+}
+
+export const saleItemCount = (s: Pick<Sale, 'lines'>) => s.lines.reduce((n, l) => n + l.qty, 0)
+export const isLowStock = (p: Pick<Product, 'stockQty' | 'lowStockAt'>) => p.lowStockAt > 0 && p.stockQty <= p.lowStockAt

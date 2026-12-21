@@ -129,6 +129,27 @@ async function main() {
     await setDoc(doc(db, 'staff', who[email.split('@')[0]].uid), { name, email, role, branchId, active: true, createdAt: serverTimestamp() })
   }
 
+  // Shop: the branch price list + opening stock (a manager adds these).
+  // One low-stock and one sold-out item make the screens realistic.
+  const PRODUCTS: [string, string, string, number, number, number][] = [
+    // branchId, name, code, priceCents, stock, warn-at
+    [SANDTON, 'Water 500 ml', 'WAT500', 1200, 48, 10],
+    [SANDTON, 'Protein shake', 'SHK', 3500, 15, 5],
+    [SANDTON, 'Energy bar', 'BAR', 2200, 4, 5],
+    [SANDTON, 'Gym gloves', 'GLV', 18000, 0, 3],
+    [SANDTON, 'Day towel', 'TWL', 2500, 20, 5],
+    [SANDTON, 'Padlock', 'LCK', 8000, 12, 4],
+    [SOWETO, 'Water 500 ml', 'WAT500', 1000, 30, 10],
+    [SOWETO, 'Protein shake', 'SHK', 3000, 8, 5],
+  ]
+  for (const [branchId, name, sku, priceCents, stockQty, lowStockAt] of PRODUCTS) {
+    const ref = doc(collection(db, 'products'))
+    await runTransaction(db, async (tx) => {
+      const auditId = audit(tx, grace, 'product.create', ref.id, `Added product ${name}`)
+      tx.set(ref, { name, sku, priceCents, stockQty, lowStockAt, active: true, branchId, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), lastAuditId: auditId })
+    })
+  }
+
   // 2. Members, added and paid for by front desk staff
   const ids = new Map<number, string>()
   const staffFor = { zodwa: who.zodwa, sibusiso: who.sibusiso }

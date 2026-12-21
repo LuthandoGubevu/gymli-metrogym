@@ -11,6 +11,7 @@ import { LoginPage } from './pages/LoginPage'
 import { MemberProfilePage } from './pages/MemberProfilePage'
 import { MembersPage } from './pages/MembersPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { ShopPage } from './pages/ShopPage'
 import { TodayPage } from './pages/TodayPage'
 
 function AddMemberRoute() {
@@ -42,6 +43,7 @@ function Gate() {
             <Route path="/members/new" element={<AddMemberRoute />} />
             <Route path="/members/:id" element={<MemberProfilePage />} />
             <Route path="/door-log" element={<DoorLogPage />} />
+            <Route path="/shop" element={<ShopPage />} />
             <Route path="/check-in" element={<Navigate to="/" replace />} />
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/settings" element={<SettingsPage />} />

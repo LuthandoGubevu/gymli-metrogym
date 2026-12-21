@@ -1,4 +1,4 @@
-import { Building2, Check, ChevronDown, House, LogOut, Plus, ScrollText, Search, Settings, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { Building2, Check, ChevronDown, House, LogOut, Plus, ScrollText, Search, Settings, ShoppingBag, Users, Wallet, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { logOut, useGym, useNow, useStaff } from '../../data/store'
@@ -16,6 +16,7 @@ const NAV: NavItem[] = [
   { to: '/', label: 'Today', icon: House, end: true },
   { to: '/members', label: 'Members', icon: Users },
   { to: '/door-log', label: 'Door log', icon: ScrollText },
+  { to: '/shop', label: 'Shop', icon: ShoppingBag },
 ]
 
 /** Managers also get Accounts (money, reports, exports). */

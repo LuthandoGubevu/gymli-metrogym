@@ -428,3 +428,91 @@ describe('amounts and prices', () => {
     await assertFails(withAudit(m, 'mgr', 'manager', (id, tx) => tx.update(doc(m, 'branches', 'b1'), { prices: { m1: 'cheap' }, lastAuditId: id })))
   })
 })
+
+describe('shop', () => {
+  const productDoc = (branchId = 'b1', stockQty = 10) => ({
+    name: 'Water', sku: 'W', priceCents: 1500, stockQty, lowStockAt: 5, active: true,
+    branchId, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  })
+  async function seedProduct(id = 'prod1', branchId = 'b1', stockQty = 10, extra: Record<string, unknown> = {}) {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'products', id), {
+        name: 'Water', sku: 'W', priceCents: 1500, stockQty, lowStockAt: 5, active: true,
+        branchId, createdAt: new Date(), updatedAt: new Date(), lastAuditId: 'old', ...extra,
+      })
+    })
+  }
+  async function seedSale(id: string, branchId = 'b1') {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'sales', id), {
+        branchId, lines: [{ productId: 'prod1', name: 'Water', sku: 'W', priceCents: 1500, qty: 1, lineCents: 1500 }],
+        totalCents: 1500, method: 'cash', soldBy: { uid: 'desk', name: 'x' }, at: 1, date: '2026-10-01', lastAuditId: 'old',
+      })
+    })
+  }
+  function sell(f: Firestore, uid: string, role: string, opts: { branchId?: string; productId?: string; qty?: number; newStock: number; method?: string; totalCents?: number }) {
+    const { branchId = 'b1', productId = 'prod1', qty = 1, newStock, method = 'cash', totalCents = 1500 } = opts
+    return runTransaction(f, async (tx) => {
+      const a = doc(collection(f, 'audit'))
+      tx.set(a, { at: serverTimestamp(), actor: { uid, name: 'x', role }, action: 'sale.create', entity: 'sale', entityId: 's', summary: '', before: null, after: null })
+      tx.set(doc(collection(f, 'sales')), { branchId, lines: [{ productId, name: 'Water', sku: 'W', priceCents: 1500, qty, lineCents: 1500 * qty }], totalCents, method, soldBy: { uid, name: 'x' }, at: 1, date: '2026-10-01', lastAuditId: a.id })
+      tx.update(doc(f, 'products', productId), { stockQty: newStock, updatedAt: serverTimestamp(), lastAuditId: a.id })
+    })
+  }
+
+  it('a manager adds a product with an audit entry', async () => {
+    const m = db('mgr')
+    await assertSucceeds(runTransaction(m, async (tx) => {
+      const a = doc(collection(m, 'audit'))
+      tx.set(a, { at: serverTimestamp(), actor: { uid: 'mgr', name: 'x', role: 'manager' }, action: 'product.create', entity: 'product', entityId: 'p', summary: '', before: null, after: null })
+      tx.set(doc(collection(m, 'products')), { ...productDoc(), lastAuditId: a.id })
+    }))
+  })
+
+  it('front desk cannot add a product', async () => {
+    const f = db('desk')
+    await assertFails(runTransaction(f, async (tx) => {
+      const a = doc(collection(f, 'audit'))
+      tx.set(a, { at: serverTimestamp(), actor: { uid: 'desk', name: 'x', role: 'front_desk' }, action: 'product.create', entity: 'product', entityId: 'p', summary: '', before: null, after: null })
+      tx.set(doc(collection(f, 'products')), { ...productDoc(), lastAuditId: a.id })
+    }))
+  })
+
+  it('front desk can ring up a sale and reduce stock', async () => {
+    await seedProduct('prod1', 'b1', 10)
+    await assertSucceeds(sell(db('desk'), 'desk', 'front_desk', { newStock: 9 }))
+  })
+
+  it('a sale cannot increase stock', async () => {
+    await seedProduct('prod1', 'b1', 10)
+    await assertFails(sell(db('desk'), 'desk', 'front_desk', { newStock: 11 }))
+  })
+
+  it('a sale needs an audit entry', async () => {
+    await seedProduct('prod1', 'b1', 10)
+    const f = db('desk')
+    await assertFails(runTransaction(f, async (tx) => {
+      tx.set(doc(collection(f, 'sales')), { branchId: 'b1', lines: [{ productId: 'prod1', name: 'W', sku: '', priceCents: 1500, qty: 1, lineCents: 1500 }], totalCents: 1500, method: 'cash', soldBy: { uid: 'desk', name: 'x' }, at: 1, date: '2026-10-01' })
+    }))
+  })
+
+  it('front desk cannot sell another branch product', async () => {
+    await seedProduct('prodB2', 'b2', 10)
+    await assertFails(sell(db('desk'), 'desk', 'front_desk', { branchId: 'b2', productId: 'prodB2', newStock: 9 }))
+  })
+
+  it('products are read within the branch only', async () => {
+    await seedProduct('prod1', 'b1', 10)
+    await assertSucceeds(getDoc(doc(db('desk'), 'products', 'prod1')))
+    await assertFails(getDoc(doc(db('desk2'), 'products', 'prod1')))
+  })
+
+  it('a manager voids a sale; front desk cannot', async () => {
+    await seedSale('sale1', 'b1')
+    const m = db('mgr')
+    await assertSucceeds(withAudit(m, 'mgr', 'manager', (id, tx) => tx.update(doc(m, 'sales', 'sale1'), { deleted: true, updatedAt: serverTimestamp(), lastAuditId: id })))
+    await seedSale('sale2', 'b1')
+    const f = db('desk')
+    await assertFails(withAudit(f, 'desk', 'front_desk', (id, tx) => tx.update(doc(f, 'sales', 'sale2'), { deleted: true, updatedAt: serverTimestamp(), lastAuditId: id })))
+  })
+})

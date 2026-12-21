@@ -7,9 +7,9 @@ import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'fireb
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { auth, db } from '../lib/firebase'
 import { todayAtGym, type LocalDate } from '../lib/dates'
-import type { Branch, Device, DoorLog, Member, Staff } from '../lib/types'
+import type { Branch, Device, DoorLog, Member, Product, Sale, Staff } from '../lib/types'
 import { pickBranch } from '../lib/branch'
-import { toBranch, toDevice, toDoorLog, toMember, toStaff } from './convert'
+import { toBranch, toDevice, toDoorLog, toMember, toProduct, toSale, toStaff } from './convert'
 
 /* ---------------- Clock ---------------- */
 
@@ -105,6 +105,10 @@ interface GymData {
   todayLogs: Loadable<DoorLog[]>
   devices: Loadable<Device[]>
   staffList: Loadable<Staff[]>
+  /** Products on the branch price list (active and inactive). */
+  products: Loadable<Product[]>
+  /** Till sales made today at this branch (newest first). */
+  todaySales: Loadable<Sale[]>
 }
 
 const empty = <T,>(data: T): Loadable<T> => ({ data, loading: true, error: null })
@@ -132,6 +136,8 @@ export function GymDataProvider({ children }: { children: ReactNode }) {
   const [todayLogs, setTodayLogs] = useState(empty<DoorLog[]>([]))
   const [devices, setDevices] = useState(empty<Device[]>([]))
   const [staffList, setStaffList] = useState(empty<Staff[]>([]))
+  const [products, setProducts] = useState(empty<Product[]>([]))
+  const [todaySales, setTodaySales] = useState(empty<Sale[]>([]))
 
   useEffect(
     () =>
@@ -204,6 +210,36 @@ export function GymDataProvider({ children }: { children: ReactNode }) {
     )
   }, [branchId])
 
+  useEffect(() => {
+    if (!branchId) {
+      setProducts({ data: [], loading: false, error: null })
+      return
+    }
+    setProducts(empty<Product[]>([]))
+    return onSnapshot(
+      query(collection(db, 'products'), where('branchId', '==', branchId)),
+      (snap) => {
+        const list = snap.docs.map((d) => toProduct(d.id, d.data()))
+        list.sort((a, b) => a.name.localeCompare(b.name))
+        setProducts({ data: list, loading: false, error: null })
+      },
+      () => setProducts((s) => ({ ...s, loading: false, error: LOAD_ERROR })),
+    )
+  }, [branchId])
+
+  useEffect(() => {
+    if (!branchId) {
+      setTodaySales({ data: [], loading: false, error: null })
+      return
+    }
+    setTodaySales(empty<Sale[]>([]))
+    return onSnapshot(
+      query(collection(db, 'sales'), where('branchId', '==', branchId), where('date', '==', today), orderBy('at', 'desc'), limit(2000)),
+      (snap) => setTodaySales({ data: snap.docs.map((d) => toSale(d.id, d.data())).filter((s) => !s.deleted), loading: false, error: null }),
+      () => setTodaySales((s) => ({ ...s, loading: false, error: LOAD_ERROR })),
+    )
+  }, [today, branchId])
+
   // Only managers see the list of logins (Settings)
   useEffect(() => {
     if (!isManager) {
@@ -222,8 +258,8 @@ export function GymDataProvider({ children }: { children: ReactNode }) {
   }, [isManager])
 
   const value = useMemo(
-    () => ({ branches, branch, setBranch, members, todayLogs, devices, staffList }),
-    [branches, branch, setBranch, members, todayLogs, devices, staffList],
+    () => ({ branches, branch, setBranch, members, todayLogs, devices, staffList, products, todaySales }),
+    [branches, branch, setBranch, members, todayLogs, devices, staffList, products, todaySales],
   )
   return <GymContext.Provider value={value}>{children}</GymContext.Provider>
 }

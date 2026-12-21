@@ -254,6 +254,68 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- Shop: products (branch price list + stock) ----------
+    function validProduct(d) {
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.sku is string && d.sku.size() <= 40
+        && d.priceCents is int && d.priceCents >= 0 && d.priceCents <= 10000000
+        && d.stockQty is int && d.stockQty >= 0 && d.stockQty <= 1000000
+        && d.lowStockAt is int && d.lowStockAt >= 0 && d.lowStockAt <= 1000000
+        && d.active is bool
+        && branchExists(d.get('branchId', null))
+        && d.updatedAt == request.time;
+    }
+
+    match /products/{id} {
+      allow read: if isStaff() && inMyBranch(resource.data.get('branchId', null));
+      // Managers add products (price list + opening stock).
+      allow create: if isManager()
+        && inMyBranch(request.resource.data.branchId)
+        && validProduct(request.resource.data)
+        && withAudit();
+      // Managers edit anything; any staff may only REDUCE stock (a till sale).
+      allow update: if inMyBranch(resource.data.get('branchId', null))
+        && request.resource.data.branchId == resource.data.branchId
+        && (
+          (isManager() && validProduct(request.resource.data) && withAudit())
+          || (isStaff()
+              && changed().hasOnly(['stockQty', 'updatedAt', 'lastAuditId'])
+              && request.resource.data.stockQty is int
+              && request.resource.data.stockQty >= 0
+              && request.resource.data.stockQty < resource.data.stockQty
+              && request.resource.data.updatedAt == request.time
+              && withAudit())
+        );
+      allow delete: if false;
+    }
+
+    // ---------- Shop: sales (till receipts) ----------
+    function validSale(d) {
+      return d.lines is list && d.lines.size() >= 1 && d.lines.size() <= 100
+        && d.totalCents is int && d.totalCents >= 0 && d.totalCents <= 100000000
+        && d.method in ['cash', 'card', 'eft']
+        && d.soldBy.uid == request.auth.uid
+        && d.at is int
+        && d.date is string
+        && branchExists(d.get('branchId', null))
+        && inMyBranch(d.get('branchId', null));
+    }
+
+    match /sales/{id} {
+      allow read: if isStaff() && inMyBranch(resource.data.get('branchId', null));
+      allow create: if isStaff()
+        && validSale(request.resource.data)
+        && request.resource.data.get('deleted', false) == false
+        && withAudit();
+      // Managers can void a sale (soft delete) only.
+      allow update: if isManager()
+        && inMyBranch(resource.data.get('branchId', null))
+        && changed().hasOnly(['deleted', 'updatedAt', 'lastAuditId'])
+        && request.resource.data.deleted == true
+        && withAudit();
+      allow delete: if false;
+    }
+
     // ---------- Audit trail: add-only ----------
     match /audit/{id} {
       allow read: if isManager();
