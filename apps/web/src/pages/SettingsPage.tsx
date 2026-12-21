@@ -5,7 +5,7 @@ import { useLocation } from 'react-router-dom'
 import { Avatar, Button, Card, CardTitle, cx, EmptyState, ErrorNote, PageHeader, Pill, SkeletonRows, TextField } from '../components/ui'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../components/ui/Toast'
-import { addBranch, addMember, authMessage, EMPTY_MEMBER_INPUT, createStaff, logPayment, renameBranch, setBranchPrices, setStaffActive, type NewStaffInput } from '../data/actions'
+import { addBranch, addMember, authMessage, EMPTY_MEMBER_INPUT, createStaff, logPayment, renameBranch, setBranchPrices, setStaffActive, setStaffCanManageStock, type NewStaffInput } from '../data/actions'
 import { toAudit } from '../data/convert'
 import { useGym, useNow, useStaff, useToday } from '../data/store'
 import { importedPeriod, parseMemberCsv, type ImportRow } from '../lib/csvImport'
@@ -218,6 +218,21 @@ function StaffCard() {
                 {ROLE_LABEL[s.role]} · {branchName(s)} · {s.email}
               </div>
             </div>
+            {s.role === 'front_desk' && s.active && (
+              <button
+                type="button"
+                aria-pressed={!!s.canManageStock}
+                onClick={() =>
+                  setStaffCanManageStock(me, s, !s.canManageStock)
+                    .then(() => toast(s.canManageStock ? `${s.name} can no longer manage stock` : `${s.name} can manage stock`))
+                    .catch((e) => toast(authMessage(e)))
+                }
+                title="Add products and receive or correct stock"
+                className={cx('h-32 shrink-0 rounded-full px-12 text-13 font-semibold', s.canManageStock ? 'bg-ink text-white' : 'border border-line-10 text-muted hover:bg-field')}
+              >
+                {s.canManageStock ? 'Stock ✓' : 'Stock'}
+              </button>
+            )}
             {!s.active && <Pill tone="neutral" size="sm">Switched off</Pill>}
             {s.uid !== me.uid && (
               <Button
@@ -409,6 +424,15 @@ function NewLoginModal({ role, onClose }: { role: Role | null; onClose: () => vo
               </div>
               <div className="mt-8 ml-20 text-12 text-muted">{isDevice ? 'This PC only lets in members of this branch.' : 'They will only see this branch.'}</div>
             </div>
+          )}
+          {form.role === 'front_desk' && (
+            <label className="flex items-start gap-12 rounded-tile bg-field px-16 py-12">
+              <input type="checkbox" checked={!!form.canManageStock} onChange={(e) => setForm({ ...form, canManageStock: e.target.checked })} className="mt-1 size-18 accent-ink" />
+              <span>
+                <span className="text-15 font-semibold">Can manage stock</span>
+                <span className="mt-1 block text-12 text-muted">Add products and receive or correct stock. Managers can always do this.</span>
+              </span>
+            </label>
           )}
           {error && <ErrorNote>{error}</ErrorNote>}
           <div className="flex justify-end gap-10">

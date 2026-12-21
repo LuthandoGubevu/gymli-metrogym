@@ -13,6 +13,7 @@ let env: RulesTestEnvironment
 const STAFF = {
   mgr: { name: 'Grace', role: 'manager' },
   desk: { name: 'Zodwa', role: 'front_desk', branchId: 'b1' },
+  deskStock: { name: 'Nia', role: 'front_desk', branchId: 'b1', canManageStock: true },
   desk2: { name: 'Sipho', role: 'front_desk', branchId: 'b2' },
   pc: { name: 'Turnstile 1', role: 'device', branchId: 'b1' },
   pc2: { name: 'Turnstile 2', role: 'device', branchId: 'b2' },
@@ -514,5 +515,32 @@ describe('shop', () => {
     await seedSale('sale2', 'b1')
     const f = db('desk')
     await assertFails(withAudit(f, 'desk', 'front_desk', (id, tx) => tx.update(doc(f, 'sales', 'sale2'), { deleted: true, updatedAt: serverTimestamp(), lastAuditId: id })))
+  })
+
+  function receive(f: Firestore, uid: string, role: string, newStock: number, productId = 'prod1') {
+    return runTransaction(f, async (tx) => {
+      const a = doc(collection(f, 'audit'))
+      tx.set(a, { at: serverTimestamp(), actor: { uid, name: 'x', role }, action: 'stock.receive', entity: 'product', entityId: 'p', summary: '', before: null, after: null })
+      tx.update(doc(f, 'products', productId), { stockQty: newStock, updatedAt: serverTimestamp(), lastAuditId: a.id })
+    })
+  }
+
+  it('a front desk granted stock rights can add a product', async () => {
+    const f = db('deskStock')
+    await assertSucceeds(runTransaction(f, async (tx) => {
+      const a = doc(collection(f, 'audit'))
+      tx.set(a, { at: serverTimestamp(), actor: { uid: 'deskStock', name: 'x', role: 'front_desk' }, action: 'product.create', entity: 'product', entityId: 'p', summary: '', before: null, after: null })
+      tx.set(doc(collection(f, 'products')), { ...productDoc(), lastAuditId: a.id })
+    }))
+  })
+
+  it('a granted front desk can receive (increase) stock', async () => {
+    await seedProduct('prod1', 'b1', 10)
+    await assertSucceeds(receive(db('deskStock'), 'deskStock', 'front_desk', 15))
+  })
+
+  it('an ungranted front desk cannot increase stock', async () => {
+    await seedProduct('prod1', 'b1', 10)
+    await assertFails(receive(db('desk'), 'desk', 'front_desk', 15))
   })
 })

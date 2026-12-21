@@ -23,7 +23,7 @@ export function toMember(id: string, d: DocumentData): Member {
 }
 
 export function toStaff(uid: string, d: DocumentData): Staff {
-  return { uid, name: d.name ?? '', email: d.email ?? '', role: d.role, active: d.active !== false, branchId: d.branchId ?? null }
+  return { uid, name: d.name ?? '', email: d.email ?? '', role: d.role, active: d.active !== false, branchId: d.branchId ?? null, canManageStock: d.canManageStock === true }
 }
 
 export function toDoorLog(id: string, d: DocumentData): DoorLog {

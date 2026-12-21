@@ -23,7 +23,12 @@ export interface Staff {
   active: boolean
   /** Front desk and check-in PCs belong to one branch; managers see all (null). */
   branchId: string | null
+  /** Front desk may add/adjust stock and manage products only when a manager grants this. Managers always can. */
+  canManageStock?: boolean
 }
+
+/** Who may add products and receive/adjust stock: managers always, front desk only if granted. */
+export const canManageStock = (s: Pick<Staff, 'role' | 'canManageStock'>) => s.role === 'manager' || s.canManageStock === true
 
 export type PriceKey = 'day' | 'm1' | 'm3' | 'm6' | 'm12'
 /** Price list per branch, in cents. A missing price means staff type the amount. */

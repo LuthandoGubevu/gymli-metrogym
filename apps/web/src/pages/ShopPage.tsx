@@ -3,12 +3,13 @@ import { useMemo, useState } from 'react'
 import { Button, Card, CardTitle, EmptyState, ErrorNote, IconButton, PageHeader, Pill, SkeletonRows, cx } from '../components/ui'
 import { CheckoutModal, type CartLine } from '../components/shop/CheckoutModal'
 import { ProductModal } from '../components/shop/ProductModal'
+import { StockModal } from '../components/shop/StockModal'
 import { useToast } from '../components/ui/Toast'
 import { authMessage, voidSale } from '../data/actions'
 import { useGym, useStaff } from '../data/store'
 import { formatRand } from '../lib/accounts'
 import { timeAtGym } from '../lib/dates'
-import { isLowStock, PAYMENT_METHOD_LABEL, SHOP_METHODS, saleItemCount, type Product, type Sale } from '../lib/types'
+import { canManageStock, isLowStock, PAYMENT_METHOD_LABEL, SHOP_METHODS, saleItemCount, type Product, type Sale } from '../lib/types'
 
 function ProductCard({ p, inCart, canEdit, onAdd, onEdit }: { p: Product; inCart: number; canEdit: boolean; onAdd: () => void; onEdit: () => void }) {
   const out = p.stockQty <= 0
@@ -118,14 +119,17 @@ export function ShopPage() {
   const staff = useStaff()
   const { branch, products, todaySales } = useGym()
   const isManager = staff.role === 'manager'
+  const canStock = canManageStock(staff)
   const [cart, setCart] = useState<Record<string, number>>({})
   const [checkout, setCheckout] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
+  const [stockFor, setStockFor] = useState<Product | null>(null)
   const [adding, setAdding] = useState(false)
 
   const byId = useMemo(() => new Map(products.data.map((p) => [p.id, p])), [products.data])
   const onSale = products.data.filter((p) => p.active)
   const offSale = products.data.filter((p) => !p.active)
+  const lowCount = onSale.filter((p) => p.stockQty <= 0 || isLowStock(p)).length
 
   const lines: CartLine[] = Object.entries(cart)
     .map(([id, qty]) => {
@@ -158,11 +162,14 @@ export function ShopPage() {
         eyebrow={branch ? `Shop · ${branch.name}` : 'Shop'}
         title="Shop"
         actions={
-          isManager && branch ? (
-            <Button variant="glass" size="lg" icon={Plus} onClick={() => setAdding(true)}>
-              Add product
-            </Button>
-          ) : undefined
+          <div className="flex items-center gap-10">
+            {canStock && lowCount > 0 && <Pill tone="yellow">{lowCount} low on stock</Pill>}
+            {canStock && branch && (
+              <Button variant="glass" size="lg" icon={Plus} onClick={() => setAdding(true)}>
+                Add product
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -174,19 +181,19 @@ export function ShopPage() {
             {products.loading ? (
               <SkeletonRows rows={4} />
             ) : onSale.length === 0 ? (
-              <EmptyState icon={Package} title="No products yet" action={isManager && branch ? <Button icon={Plus} onClick={() => setAdding(true)}>Add a product</Button> : undefined}>
-                {isManager ? 'Add what the gym sells at reception — water, shakes, gloves, a day towel.' : 'A manager adds what the gym sells at reception.'}
+              <EmptyState icon={Package} title="No products yet" action={canStock && branch ? <Button icon={Plus} onClick={() => setAdding(true)}>Add a product</Button> : undefined}>
+                {canStock ? 'Add what the gym sells at reception — water, shakes, gloves, a day towel.' : 'A manager adds what the gym sells at reception.'}
               </EmptyState>
             ) : (
               <div className="grid grid-cols-3 gap-12 max-lg:grid-cols-2 max-md:grid-cols-2">
                 {onSale.map((p) => (
-                  <ProductCard key={p.id} p={p} inCart={cart[p.id] ?? 0} canEdit={isManager} onAdd={() => add(p)} onEdit={() => setEditing(p)} />
+                  <ProductCard key={p.id} p={p} inCart={cart[p.id] ?? 0} canEdit={canStock} onAdd={() => add(p)} onEdit={() => setEditing(p)} />
                 ))}
               </div>
             )}
           </Card>
 
-          {isManager && offSale.length > 0 && (
+          {canStock && offSale.length > 0 && (
             <Card className="p-20 max-md:p-16">
               <div className="mb-12 text-14 font-semibold text-ink-2">Off sale ({offSale.length})</div>
               <div className="grid grid-cols-3 gap-12 max-lg:grid-cols-2 max-md:grid-cols-2">
@@ -248,7 +255,8 @@ export function ShopPage() {
 
       {branch && <CheckoutModal open={checkout} onClose={() => setCheckout(false)} branchId={branch.id} lines={lines} totalCents={totalCents} onSold={() => { setCart({}); setCheckout(false) }} />}
       {branch && <ProductModal open={adding} onClose={() => setAdding(false)} branchId={branch.id} product={null} />}
-      {branch && <ProductModal open={!!editing} onClose={() => setEditing(null)} branchId={branch.id} product={editing} />}
+      {branch && <ProductModal open={!!editing} onClose={() => setEditing(null)} branchId={branch.id} product={editing} onAdjustStock={() => { setStockFor(editing); setEditing(null) }} />}
+      <StockModal open={!!stockFor} onClose={() => setStockFor(null)} product={stockFor} />
     </>
   )
 }

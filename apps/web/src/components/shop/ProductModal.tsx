@@ -7,8 +7,8 @@ import { parseRand } from '../../lib/accounts'
 import { LOW_STOCK_DEFAULT, type Product } from '../../lib/types'
 import { useStaff } from '../../data/store'
 
-/** Managers add a product to the branch price list, or edit one. */
-export function ProductModal({ open, onClose, branchId, product }: { open: boolean; onClose: () => void; branchId: string; product: Product | null }) {
+/** Stock managers add a product to the branch price list, or edit one. */
+export function ProductModal({ open, onClose, branchId, product, onAdjustStock }: { open: boolean; onClose: () => void; branchId: string; product: Product | null; onAdjustStock?: () => void }) {
   const staff = useStaff()
   const toast = useToast()
   const editing = !!product
@@ -40,7 +40,8 @@ export function ProductModal({ open, onClose, branchId, product }: { open: boole
       name,
       sku,
       priceCents: priceCents ?? -1,
-      stockQty: whole(stock),
+      // Editing never changes stock here — stock goes through Adjust stock (audited receipt/correction).
+      stockQty: product ? product.stockQty : whole(stock),
       lowStockAt: whole(low),
       active,
     }
@@ -75,15 +76,27 @@ export function ProductModal({ open, onClose, branchId, product }: { open: boole
           <TextField label="Price" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="15" hint="in Rands" />
           <TextField label="Code" value={sku} onChange={(e) => setSku(e.target.value)} placeholder="WAT500" hint="optional" />
         </div>
-        <div className="grid grid-cols-2 gap-14">
-          <TextField label="Stock on hand" value={stock} onChange={(e) => setStock(e.target.value)} inputMode="numeric" placeholder="24" />
-          <TextField label="Warn at" value={low} onChange={(e) => setLow(e.target.value)} inputMode="numeric" hint="0 = never" />
-        </div>
-        {editing && (
-          <label className="flex items-center gap-10 text-15 font-semibold">
-            <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="size-18 accent-ink" />
-            On sale
-          </label>
+        {editing ? (
+          <>
+            <button type="button" onClick={onAdjustStock} className="flex items-center justify-between rounded-tile bg-field px-16 py-14 text-left hover:bg-chip">
+              <span className="text-15 font-semibold">
+                In stock: <span className="tabular">{product!.stockQty}</span>
+              </span>
+              <span className="text-14 font-semibold text-muted">Adjust stock →</span>
+            </button>
+            <div className="grid grid-cols-2 items-center gap-14">
+              <TextField label="Warn at" value={low} onChange={(e) => setLow(e.target.value)} inputMode="numeric" hint="0 = never" />
+              <label className="mt-20 flex items-center gap-10 text-15 font-semibold">
+                <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="size-18 accent-ink" />
+                On sale
+              </label>
+            </div>
+          </>
+        ) : (
+          <div className="grid grid-cols-2 gap-14">
+            <TextField label="Stock on hand" value={stock} onChange={(e) => setStock(e.target.value)} inputMode="numeric" placeholder="24" />
+            <TextField label="Warn at" value={low} onChange={(e) => setLow(e.target.value)} inputMode="numeric" hint="0 = never" />
+          </div>
         )}
         {error && <div className="text-14 font-medium text-red">{error}</div>}
         <div className="mt-2 flex gap-10">

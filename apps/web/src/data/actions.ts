@@ -23,7 +23,7 @@ import { formatDayMonth, isValidDate, todayAtGym, type LocalDate } from '../lib/
 import { db, firebaseConfig, useEmulator } from '../lib/firebase'
 import { checkId, checkSaId, cleanId, type IdType } from '../lib/idNumber'
 import { formatRand } from '../lib/accounts'
-import { memberCode, PAYMENT_METHOD_LABEL, SHOP_METHODS, saleItemCount, type Prices, type Member, type MemberDetails, type MemberIdentity, type PaymentMethod, type Period, type Product, type Sale, type SaleLine, type ShopMethod, type Role, type Staff } from '../lib/types'
+import { canManageStock, memberCode, PAYMENT_METHOD_LABEL, SHOP_METHODS, saleItemCount, type Prices, type Member, type MemberDetails, type MemberIdentity, type PaymentMethod, type Period, type Product, type Sale, type SaleLine, type ShopMethod, type Role, type Staff } from '../lib/types'
 import { toMember, toProduct } from './convert'
 
 export class ActionError extends Error {}
@@ -430,6 +430,8 @@ export interface NewStaffInput {
   role: Role
   /** Required for front desk and check-in PCs; managers see every branch */
   branchId: string | null
+  /** Front desk only: may add/adjust stock and manage products. */
+  canManageStock?: boolean
 }
 
 /**
@@ -459,6 +461,7 @@ export async function createStaff(manager: Staff, input: NewStaffInput): Promise
         role: input.role,
         branchId: input.role === 'manager' ? null : input.branchId,
         active: true,
+        ...(input.role === 'front_desk' && input.canManageStock ? { canManageStock: true } : {}),
         createdAt: serverTimestamp(),
       })
     })
@@ -481,6 +484,21 @@ export async function setStaffActive(manager: Staff, target: Staff, active: bool
       summary: `${active ? 'Switched on' : 'Switched off'} login for ${target.name}`,
     })
     tx.update(doc(db, 'staff', target.uid), { active })
+  })
+}
+
+/** Grant or remove a front-desk login's permission to add/adjust stock and manage products. */
+export async function setStaffCanManageStock(manager: Staff, target: Staff, value: boolean): Promise<void> {
+  if (manager.role !== 'manager') throw new ActionError('Only a manager can change permissions')
+  if (target.role !== 'front_desk') throw new ActionError('Managers can always manage stock')
+  await runTransaction(db, async (tx) => {
+    writeAudit(tx, manager, {
+      action: 'staff.permission',
+      entity: 'staff',
+      entityId: target.uid,
+      summary: `${value ? 'Granted' : 'Removed'} stock management for ${target.name}`,
+    })
+    tx.update(doc(db, 'staff', target.uid), { canManageStock: value })
   })
 }
 
@@ -592,9 +610,9 @@ const productData = (p: ProductInput) => ({
   active: p.active,
 })
 
-/** Managers add products to the branch price list. */
+/** Managers (and front desk granted stock rights) add products to the branch price list. */
 export async function addProduct(manager: Staff, branchId: string, input: ProductInput): Promise<string> {
-  if (manager.role !== 'manager') throw new ActionError('Only a manager can add a product')
+  if (!canManageStock(manager)) throw new ActionError('You do not have permission to add products')
   const err = checkProduct(input)
   if (err) throw new ActionError(err)
   const ref = doc(collection(db, 'products'))
@@ -618,9 +636,9 @@ export async function addProduct(manager: Staff, branchId: string, input: Produc
   return ref.id
 }
 
-/** Managers edit a product's details (and may correct stock directly). */
+/** Edit a product's details. Stock is changed through adjustStock (an auditable receipt / correction). */
 export async function updateProduct(manager: Staff, product: Product, input: ProductInput): Promise<void> {
-  if (manager.role !== 'manager') throw new ActionError('Only a manager can change a product')
+  if (!canManageStock(manager)) throw new ActionError('You do not have permission to change products')
   const err = checkProduct(input)
   if (err) throw new ActionError(err)
   const ref = doc(db, 'products', product.id)
@@ -637,6 +655,35 @@ export async function updateProduct(manager: Staff, product: Product, input: Pro
       after: { ...productData(input), stockQty: input.stockQty, branchId: before.branchId },
     })
     tx.update(ref, { ...productData(input), stockQty: input.stockQty, updatedAt: serverTimestamp(), lastAuditId: auditId })
+  })
+}
+
+/**
+ * Receive or correct stock. `delta` is the change (+ received, − written off / corrected).
+ * Only managers and front desk with stock rights may do this, and every change is audited
+ * with a reason — so the gym can see who added stock and when.
+ */
+export async function adjustStock(staff: Staff, product: Product, delta: number, reason: string): Promise<void> {
+  if (!canManageStock(staff)) throw new ActionError('You do not have permission to change stock')
+  if (!Number.isInteger(delta) || delta === 0) throw new ActionError('Enter how many were added or removed')
+  if (Math.abs(delta) > 1_000_000) throw new ActionError('That is too many')
+  const ref = doc(db, 'products', product.id)
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists()) throw new ActionError('This product no longer exists')
+    const before = toProduct(snap.id, snap.data())
+    const next = before.stockQty + delta
+    if (next < 0) throw new ActionError(`Only ${before.stockQty} in stock`)
+    if (next > 1_000_000) throw new ActionError('That is too many')
+    const auditId = writeAudit(tx, staff, {
+      action: delta > 0 ? 'stock.receive' : 'stock.adjust',
+      entity: 'product',
+      entityId: product.id,
+      summary: `${delta > 0 ? 'Received' : 'Removed'} ${Math.abs(delta)} × ${before.name} (${before.stockQty} → ${next})${reason.trim() ? ` · ${reason.trim()}` : ''}`,
+      before: { stockQty: before.stockQty },
+      after: { stockQty: next },
+    })
+    tx.update(ref, { stockQty: next, updatedAt: serverTimestamp(), lastAuditId: auditId })
   })
 }
 

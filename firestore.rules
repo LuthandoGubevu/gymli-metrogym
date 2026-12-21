@@ -14,6 +14,8 @@ service cloud.firestore {
     function isStaff() { return active() && me().role in ['front_desk', 'manager']; }
     function isManager() { return active() && me().role == 'manager'; }
     function isDevice() { return active() && me().role == 'device'; }
+    // Products and stock receipts: managers always; front desk only when granted.
+    function canStock() { return isManager() || (isStaff() && me().get('canManageStock', false) == true); }
 
     // ---------- Branches ----------
     // Front desk and check-in PCs belong to one branch (staff.branchId). Managers see every branch.
@@ -41,6 +43,7 @@ service cloud.firestore {
         && request.resource.data.role in ['front_desk', 'manager', 'device']
         && request.resource.data.name is string
         && request.resource.data.active is bool
+        && (!('canManageStock' in request.resource.data) || request.resource.data.canManageStock is bool)
         // managers see every branch; everyone else belongs to one that exists
         && ((request.resource.data.role == 'manager' && request.resource.data.get('branchId', null) == null)
             || (request.resource.data.role != 'manager' && branchExists(request.resource.data.get('branchId', null))))
@@ -268,16 +271,16 @@ service cloud.firestore {
 
     match /products/{id} {
       allow read: if isStaff() && inMyBranch(resource.data.get('branchId', null));
-      // Managers add products (price list + opening stock).
-      allow create: if isManager()
+      // Managers (and front desk granted stock rights) add products (price list + opening stock).
+      allow create: if canStock()
         && inMyBranch(request.resource.data.branchId)
         && validProduct(request.resource.data)
         && withAudit();
-      // Managers edit anything; any staff may only REDUCE stock (a till sale).
+      // Stock managers edit anything (incl. stock receipts); any staff may only REDUCE stock (a till sale).
       allow update: if inMyBranch(resource.data.get('branchId', null))
         && request.resource.data.branchId == resource.data.branchId
         && (
-          (isManager() && validProduct(request.resource.data) && withAudit())
+          (canStock() && validProduct(request.resource.data) && withAudit())
           || (isStaff()
               && changed().hasOnly(['stockQty', 'updatedAt', 'lastAuditId'])
               && request.resource.data.stockQty is int
