@@ -302,6 +302,22 @@ async function main() {
   }
   await setDoc(doc(db, 'devices', who.turnstile2.uid), { name: 'Turnstile 2', branchId: SOWETO, lastSeenAt: Date.now(), mode: 'simulation', readerConnected: true, relayConnected: true, pendingLogs: 0, appVersion: 'seed' })
 
+  // Debit orders (demo): GY-1005 pays by debit order; GY-1011 is paid up but blocked for a failed one.
+  await as('grace@gymli.co.za')
+  for (const [num, blocked] of [[1005, false], [1011, true]] as const) {
+    const mid = ids.get(num)!
+    await runTransaction(db, async (tx) => {
+      const auditId = audit(tx, grace, 'debit.mandate.create', mid, `Set up debit order for GY-${num}`)
+      tx.set(doc(db, 'mandates', mid), { memberId: mid, branchId: SANDTON, reference: `NC-${num}`, amountCents: 45000, dayOfMonth: 1, active: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), lastAuditId: auditId })
+    })
+    if (blocked) {
+      await runTransaction(db, async (tx) => {
+        const auditId = audit(tx, grace, 'debit.block', mid, `Blocked GY-${num} for an unpaid debit order`)
+        tx.update(doc(db, 'members', mid), { debitBlocked: true, updatedAt: serverTimestamp(), lastAuditId: auditId })
+      })
+    }
+  }
+
   await signOut(auth)
   console.log(`Done: ${MEMBERS.length + SOWETO_MEMBERS.length} members in 2 branches, ${SCANS.length} scans. Sign in as zodwa@gymli.co.za / ${PASSWORD}`)
   process.exit(0)

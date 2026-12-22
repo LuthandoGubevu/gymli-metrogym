@@ -1,8 +1,13 @@
 # Debit orders via Netcash — scope & plan (draft)
 
-Status: **proposal / not started.** Running debit orders is currently *out of scope* in CLAUDE.md §2.
-This document scopes adding it as a deliberate new milestone. Nothing is built until it's approved and
-the open questions below are answered.
+Status: **built against a simulator; live collection deferred.** The access model, data model, web UI and
+the backend are implemented (CLAUDE.md §2/§6): `functions/` (Firebase Cloud Functions) submits the orders
+due each day and applies the Netcash result — a **failed** collection blocks the member at the turnstile
+(`Debit order unpaid`, §3), a **successful** one clears the block and extends membership. Netcash sits
+behind an adapter with a **simulator**, so the whole flow runs and is tested with no money moving. **Going
+live** needs a Netcash merchant account + service key and the Blaze plan (costs money / external account,
+CLAUDE.md §7) — see `docs/deployment.md` → "Debit orders". The open questions below are the go-live items
+to confirm with Netcash before switching the adapter from simulator to live.
 
 ## 1. Goal
 Let Gymli **collect recurring membership fees automatically** by debit order through **Netcash**, instead
