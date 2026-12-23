@@ -2,8 +2,8 @@
  * Live data for the staff app. One listener per collection for the whole session,
  * so moving between screens costs no extra reads.
  */
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth'
-import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore'
+import { signOut, type User } from 'firebase/auth'
+import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { auth, db } from '../lib/firebase'
 import { todayAtGym, type LocalDate } from '../lib/dates'
@@ -48,34 +48,27 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState>({ loading: true, user: null, staff: null, noAccess: false })
 
+/**
+ * Authentication is turned OFF while the app is still in in-house development.
+ * The app opens straight to the dashboard as a manager, with no sign-in. This
+ * relies on open Firestore rules. Before any real member / fingerprint / ID data
+ * goes in (POPIA), turn real login back on — restore the Firebase
+ * onAuthStateChanged flow from git history — and republish the locked rules
+ * (kept in firestore.rules.locked).
+ */
+const NO_AUTH_STAFF: Staff = {
+  uid: 'owner',
+  name: 'Manager',
+  email: '',
+  role: 'manager',
+  active: true,
+  branchId: null,
+  canManageStock: true,
+}
+const NO_AUTH_USER = { uid: 'owner', email: '' } as unknown as User
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AuthState>({ loading: true, user: null, staff: null, noAccess: false })
-
-  useEffect(() => {
-    let unsubStaff: (() => void) | undefined
-    const unsub = onAuthStateChanged(auth, (user) => {
-      unsubStaff?.()
-      if (!user) {
-        setState({ loading: false, user: null, staff: null, noAccess: false })
-        return
-      }
-      setState((s) => ({ ...s, loading: true, user }))
-      unsubStaff = onSnapshot(
-        doc(db, 'staff', user.uid),
-        (snap) => {
-          const staff = snap.exists() ? toStaff(snap.id, snap.data()) : null
-          const ok = !!staff && staff.active && staff.role !== 'device'
-          setState({ loading: false, user, staff: ok ? staff : null, noAccess: !ok })
-        },
-        () => setState({ loading: false, user, staff: null, noAccess: true }),
-      )
-    })
-    return () => {
-      unsub()
-      unsubStaff?.()
-    }
-  }, [])
-
+  const state: AuthState = { loading: false, user: NO_AUTH_USER, staff: NO_AUTH_STAFF, noAccess: false }
   return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>
 }
 
