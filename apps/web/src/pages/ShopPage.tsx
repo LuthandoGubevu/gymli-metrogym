@@ -5,9 +5,9 @@ import { CheckoutModal, type CartLine } from '../components/shop/CheckoutModal'
 import { ProductModal } from '../components/shop/ProductModal'
 import { StockModal } from '../components/shop/StockModal'
 import { useToast } from '../components/ui/Toast'
-import { authMessage, voidSale } from '../data/actions'
+import { authMessage, restoreProduct, voidSale } from '../data/actions'
 import { useGym, useStaff } from '../data/store'
-import { formatRand } from '../lib/accounts'
+import { formatRand, stockValue } from '../lib/accounts'
 import { timeAtGym } from '../lib/dates'
 import { canManageStock, isLowStock, PAYMENT_METHOD_LABEL, SHOP_METHODS, saleItemCount, type Product, type Sale } from '../lib/types'
 
@@ -117,6 +117,7 @@ function SalesToday({ sales, isManager }: { sales: Sale[]; isManager: boolean })
 
 export function ShopPage() {
   const staff = useStaff()
+  const toast = useToast()
   const { branch, products, todaySales } = useGym()
   const isManager = staff.role === 'manager'
   const canStock = canManageStock(staff)
@@ -127,9 +128,20 @@ export function ShopPage() {
   const [adding, setAdding] = useState(false)
 
   const byId = useMemo(() => new Map(products.data.map((p) => [p.id, p])), [products.data])
-  const onSale = products.data.filter((p) => p.active)
-  const offSale = products.data.filter((p) => !p.active)
+  const onSale = products.data.filter((p) => p.active && !p.archived)
+  const offSale = products.data.filter((p) => !p.active && !p.archived)
+  const removed = products.data.filter((p) => p.archived)
   const lowCount = onSale.filter((p) => p.stockQty <= 0 || isLowStock(p)).length
+  const stock = useMemo(() => stockValue(products.data), [products.data])
+
+  async function doRestore(p: Product) {
+    try {
+      await restoreProduct(staff, p)
+      toast(`${p.name} restored`)
+    } catch (e) {
+      toast(authMessage(e))
+    }
+  }
 
   const lines: CartLine[] = Object.entries(cart)
     .map(([id, qty]) => {
@@ -175,6 +187,33 @@ export function ShopPage() {
 
       {products.error && <ErrorNote>{products.error}</ErrorNote>}
 
+      {canStock && !products.loading && products.data.some((p) => !p.archived) && (
+        <Card className="mb-20 p-20 max-md:p-16">
+          <div className="mb-14 flex items-center gap-10">
+            <CardTitle>Stock overview</CardTitle>
+            {lowCount > 0 && <Pill tone="yellow" size="sm">{lowCount} low or out</Pill>}
+          </div>
+          <div className="grid grid-cols-4 gap-8 max-md:grid-cols-2">
+            <div className="rounded-tile bg-field px-16 py-12">
+              <div className="text-12 text-muted">On sale</div>
+              <div className="text-28 leading-none font-extrabold stretch-66 tabular">{onSale.length}</div>
+            </div>
+            <div className="rounded-tile bg-field px-16 py-12">
+              <div className="text-12 text-muted">Units in stock</div>
+              <div className="text-28 leading-none font-extrabold stretch-66 tabular">{stock.items}</div>
+            </div>
+            <div className="rounded-tile bg-ink px-16 py-12 text-white">
+              <div className="text-12 text-on-ink-soft">Stock value</div>
+              <div className="text-28 leading-none font-extrabold stretch-66 tabular">{formatRand(stock.cents)}</div>
+            </div>
+            <div className="rounded-tile bg-field px-16 py-12">
+              <div className="text-12 text-muted">Low or out</div>
+              <div className="text-28 leading-none font-extrabold stretch-66 tabular">{lowCount}</div>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <div className="grid items-start gap-20 lg:grid-cols-[1fr_340px]">
         <div className="flex flex-col gap-16">
           <Card className="p-20 max-md:p-16">
@@ -202,6 +241,24 @@ export function ShopPage() {
                     <span className="min-w-0 truncate text-14 font-semibold text-muted">{p.name}</span>
                     <Pencil size={15} className="shrink-0 text-muted" />
                   </button>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {canStock && removed.length > 0 && (
+            <Card className="p-20 max-md:p-16">
+              <div className="mb-12 text-14 font-semibold text-ink-2">Removed ({removed.length})</div>
+              <div className="flex flex-col gap-8">
+                {removed.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-10 rounded-tile border border-line-6 bg-field px-14 py-12">
+                    <span className="min-w-0 truncate text-14 font-semibold text-muted">
+                      {p.name} · {formatRand(p.priceCents)}
+                    </span>
+                    <button type="button" onClick={() => doRestore(p)} className="h-32 shrink-0 rounded-full border border-line-10 px-12 text-13 font-semibold hover:bg-chip">
+                      Restore
+                    </button>
+                  </div>
                 ))}
               </div>
             </Card>

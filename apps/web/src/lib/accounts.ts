@@ -204,6 +204,7 @@ export function stockValue(products: readonly Product[]): { cents: number; items
   let items = 0
   let lines = 0
   for (const p of products) {
+    if (p.archived) continue
     cents += p.priceCents * p.stockQty
     items += p.stockQty
     if (p.stockQty > 0) lines++

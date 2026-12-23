@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { Button, TextField } from '../ui'
 import { useToast } from '../ui/Toast'
-import { addProduct, updateProduct, checkProduct, authMessage, type ProductInput } from '../../data/actions'
+import { addProduct, updateProduct, archiveProduct, checkProduct, authMessage, type ProductInput } from '../../data/actions'
 import { parseRand } from '../../lib/accounts'
 import { LOW_STOCK_DEFAULT, type Product } from '../../lib/types'
 import { useStaff } from '../../data/store'
@@ -20,6 +20,7 @@ export function ProductModal({ open, onClose, branchId, product, onAdjustStock }
   const [active, setActive] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [removing, setRemoving] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -30,6 +31,7 @@ export function ProductModal({ open, onClose, branchId, product, onAdjustStock }
     setLow(String(product?.lowStockAt ?? LOW_STOCK_DEFAULT))
     setActive(product?.active ?? true)
     setError(null)
+    setRemoving(false)
   }, [open, product])
 
   const whole = (t: string) => (/^\d+$/.test(t.trim()) ? parseInt(t.trim(), 10) : -1)
@@ -64,6 +66,20 @@ export function ProductModal({ open, onClose, branchId, product, onAdjustStock }
     } catch (e) {
       setError(authMessage(e))
     } finally {
+      setSaving(false)
+    }
+  }
+
+  async function remove() {
+    if (!product) return
+    setSaving(true)
+    setError(null)
+    try {
+      await archiveProduct(staff, product)
+      toast(`${product.name} removed`)
+      onClose()
+    } catch (e) {
+      setError(authMessage(e))
       setSaving(false)
     }
   }
@@ -107,6 +123,22 @@ export function ProductModal({ open, onClose, branchId, product, onAdjustStock }
             {editing ? 'Save' : 'Add product'}
           </Button>
         </div>
+        {editing &&
+          (removing ? (
+            <div className="flex items-center gap-10 rounded-tile bg-field px-14 py-12">
+              <span className="min-w-0 flex-1 text-14 font-semibold text-red">Remove this product?</span>
+              <button type="button" onClick={() => setRemoving(false)} disabled={saving} className="h-34 rounded-full bg-white px-14 text-13 font-semibold">
+                Keep
+              </button>
+              <button type="button" onClick={remove} disabled={saving} className="h-34 rounded-full bg-red px-14 text-13 font-semibold text-white disabled:opacity-60">
+                Remove
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setRemoving(true)} disabled={saving} className="self-start text-13 font-semibold text-muted hover:text-red">
+              Remove product
+            </button>
+          ))}
       </div>
     </Modal>
   )

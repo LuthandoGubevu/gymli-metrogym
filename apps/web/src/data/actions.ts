@@ -687,6 +687,51 @@ export async function adjustStock(staff: Staff, product: Product, delta: number,
   })
 }
 
+/**
+ * Archive (remove) a product. It disappears from the shop, the till and the price list, but past
+ * sales keep its name and price. Only managers and front desk with stock rights may do this.
+ */
+export async function archiveProduct(staff: Staff, product: Product): Promise<void> {
+  if (!canManageStock(staff)) throw new ActionError('You do not have permission to remove products')
+  const ref = doc(db, 'products', product.id)
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists()) throw new ActionError('This product no longer exists')
+    const before = toProduct(snap.id, snap.data())
+    if (before.archived) return
+    const auditId = writeAudit(tx, staff, {
+      action: 'product.archive',
+      entity: 'product',
+      entityId: product.id,
+      summary: `Removed product ${before.name}`,
+      before: { archived: false, active: before.active },
+      after: { archived: true, active: false },
+    })
+    tx.update(ref, { archived: true, active: false, updatedAt: serverTimestamp(), lastAuditId: auditId })
+  })
+}
+
+/** Restore an archived product. It comes back off sale until a stock manager puts it on sale again. */
+export async function restoreProduct(staff: Staff, product: Product): Promise<void> {
+  if (!canManageStock(staff)) throw new ActionError('You do not have permission to restore products')
+  const ref = doc(db, 'products', product.id)
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists()) throw new ActionError('This product no longer exists')
+    const before = toProduct(snap.id, snap.data())
+    if (!before.archived) return
+    const auditId = writeAudit(tx, staff, {
+      action: 'product.restore',
+      entity: 'product',
+      entityId: product.id,
+      summary: `Restored product ${before.name}`,
+      before: { archived: true },
+      after: { archived: false },
+    })
+    tx.update(ref, { archived: false, updatedAt: serverTimestamp(), lastAuditId: auditId })
+  })
+}
+
 /** One item in the till basket. */
 export interface CartItem {
   productId: string

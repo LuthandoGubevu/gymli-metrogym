@@ -36,6 +36,12 @@ describe('stockValue', () => {
     expect(v.items).toBe(15)
     expect(v.lines).toBe(2)
   })
+  it('excludes archived (removed) products', () => {
+    const v = stockValue([prod(1500, 10), { ...prod(9900, 7), archived: true }])
+    expect(v.cents).toBe(1500 * 10)
+    expect(v.items).toBe(10)
+    expect(v.lines).toBe(1)
+  })
 })
 
 describe('incomeSummary', () => {

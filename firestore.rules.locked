@@ -267,6 +267,7 @@ service cloud.firestore {
         && d.stockQty is int && d.stockQty >= 0 && d.stockQty <= 1000000
         && d.lowStockAt is int && d.lowStockAt >= 0 && d.lowStockAt <= 1000000
         && d.active is bool
+        && d.get('archived', false) is bool
         && branchExists(d.get('branchId', null))
         && d.updatedAt == request.time;
     }

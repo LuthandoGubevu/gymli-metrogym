@@ -2,12 +2,18 @@
  * Firestore security rules. Run with `npm run test:rules` (starts the emulator).
  */
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { doc, getDoc, getDocs, query, where, runTransaction, serverTimestamp, setDoc, updateDoc, deleteDoc, collection, type Firestore } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
 
 let env: RulesTestEnvironment
+
+// Test the real, locked-down rules. During the no-login testing phase the live firestore.rules is
+// wide open, so the actual rules are kept in firestore.rules.locked; fall back to firestore.rules
+// once they are restored at go-live.
+const lockedRules = resolve(__dirname, '../../../../firestore.rules.locked')
+const rulesPath = existsSync(lockedRules) ? lockedRules : resolve(__dirname, '../../../../firestore.rules')
 
 // Branch b1 (Sandton) and b2 (Soweto). Managers see both; everyone else one.
 const STAFF = {
@@ -37,7 +43,7 @@ async function withAudit(f: Firestore, uid: string, role: string, write: (auditI
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-gymli-rules',
-    firestore: { rules: readFileSync(resolve(__dirname, '../../../../firestore.rules'), 'utf8'), host: '127.0.0.1', port: 8080 },
+    firestore: { rules: readFileSync(rulesPath, 'utf8'), host: '127.0.0.1', port: 8080 },
   })
 })
 afterAll(() => env.cleanup())
@@ -542,6 +548,24 @@ describe('shop', () => {
   it('an ungranted front desk cannot increase stock', async () => {
     await seedProduct('prod1', 'b1', 10)
     await assertFails(receive(db('desk'), 'desk', 'front_desk', 15))
+  })
+
+  function archive(f: Firestore, uid: string, role: string, productId = 'prod1') {
+    return runTransaction(f, async (tx) => {
+      const a = doc(collection(f, 'audit'))
+      tx.set(a, { at: serverTimestamp(), actor: { uid, name: 'x', role }, action: 'product.archive', entity: 'product', entityId: 'p', summary: '', before: null, after: null })
+      tx.update(doc(f, 'products', productId), { archived: true, active: false, updatedAt: serverTimestamp(), lastAuditId: a.id })
+    })
+  }
+
+  it('a granted front desk can archive (remove) a product', async () => {
+    await seedProduct('prod1', 'b1', 10)
+    await assertSucceeds(archive(db('deskStock'), 'deskStock', 'front_desk'))
+  })
+
+  it('an ungranted front desk cannot archive a product', async () => {
+    await seedProduct('prod1', 'b1', 10)
+    await assertFails(archive(db('desk'), 'desk', 'front_desk'))
   })
 })
 
