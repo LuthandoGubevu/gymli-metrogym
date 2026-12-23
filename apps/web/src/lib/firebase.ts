@@ -14,12 +14,12 @@ import {
  * Override with VITE_FIREBASE_* variables for another project.
  */
 export const firebaseConfig: FirebaseOptions = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? 'AIzaSyDQk5zOHRqes30U5v2ycPMoaNLgxUG_xDw',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ?? 'gymli-system.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID ?? 'gymli-system',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ?? 'gymli-system.firebasestorage.app',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '671988720544',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID ?? '1:671988720544:web:4c045b02df5d1b7a667ac5',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? 'AIzaSyAlSTudHjhhiXtoH3L1JE6G1Eg-jhHTHLk',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ?? 'gymli-management-system.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID ?? 'gymli-management-system',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ?? 'gymli-management-system.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '675178458913',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID ?? '1:675178458913:web:de523a392354ea76175860',
 }
 
 export const useEmulator = import.meta.env.VITE_USE_EMULATOR === '1'

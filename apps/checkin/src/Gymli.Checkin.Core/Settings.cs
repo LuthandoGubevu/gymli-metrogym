@@ -30,8 +30,8 @@ public sealed class CheckinSettings
     public bool KioskScreen => string.Equals(Display, "kiosk", StringComparison.OrdinalIgnoreCase);
 
     // Firebase project (public web config) and the check-in login made in Settings → Check-in PCs
-    public string FirebaseApiKey { get; set; } = "AIzaSyDQk5zOHRqes30U5v2ycPMoaNLgxUG_xDw";
-    public string FirebaseProjectId { get; set; } = "gymli-system";
+    public string FirebaseApiKey { get; set; } = "AIzaSyAlSTudHjhhiXtoH3L1JE6G1Eg-jhHTHLk";
+    public string FirebaseProjectId { get; set; } = "gymli-management-system";
     /// <summary>Firestore database name ("(default)" by default; set your named database here if you created one).</summary>
     public string FirebaseDatabaseId { get; set; } = "(default)";
     public string DeviceEmail { get; set; } = "";

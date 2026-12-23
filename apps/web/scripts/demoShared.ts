@@ -11,10 +11,10 @@ export const DEMO_PRICES = { day: 8000, m1: 45000, m3: 125000, m6: 240000, m12: 
 
 export const emulator = process.env.GYMLI_EMULATOR === '1'
 export const config = {
-  apiKey: process.env.VITE_FIREBASE_API_KEY ?? 'AIzaSyDQk5zOHRqes30U5v2ycPMoaNLgxUG_xDw',
-  authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN ?? 'gymli-system.firebaseapp.com',
-  projectId: emulator ? 'demo-gymli' : (process.env.VITE_FIREBASE_PROJECT_ID ?? 'gymli-system'),
-  appId: process.env.VITE_FIREBASE_APP_ID ?? '1:671988720544:web:4c045b02df5d1b7a667ac5',
+  apiKey: process.env.VITE_FIREBASE_API_KEY ?? 'AIzaSyAlSTudHjhhiXtoH3L1JE6G1Eg-jhHTHLk',
+  authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN ?? 'gymli-management-system.firebaseapp.com',
+  projectId: emulator ? 'demo-gymli' : (process.env.VITE_FIREBASE_PROJECT_ID ?? 'gymli-management-system'),
+  appId: process.env.VITE_FIREBASE_APP_ID ?? '1:675178458913:web:de523a392354ea76175860',
 }
 export const databaseId = emulator ? '(default)' : (process.env.VITE_FIREBASE_DATABASE_ID ?? '(default)')
 
