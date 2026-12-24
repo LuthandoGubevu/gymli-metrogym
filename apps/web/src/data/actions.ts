@@ -590,6 +590,8 @@ export interface ProductInput {
   /** Warn at or below this; 0 = never */
   lowStockAt: number
   active: boolean
+  /** Small inline product photo (resized JPEG data URL), or '' / omitted for none. */
+  imageUrl?: string
 }
 
 export function checkProduct(p: ProductInput): string | null {
@@ -599,6 +601,7 @@ export function checkProduct(p: ProductInput): string | null {
   if (!Number.isInteger(p.priceCents) || p.priceCents < 0 || p.priceCents > 10_000_000) return 'Enter a price'
   if (!Number.isInteger(p.stockQty) || p.stockQty < 0 || p.stockQty > 1_000_000) return 'Enter the stock on hand'
   if (!Number.isInteger(p.lowStockAt) || p.lowStockAt < 0 || p.lowStockAt > 1_000_000) return 'Check the low-stock number'
+  if ((p.imageUrl?.length ?? 0) > 900_000) return 'That photo is too large'
   return null
 }
 
@@ -608,6 +611,7 @@ const productData = (p: ProductInput) => ({
   priceCents: p.priceCents,
   lowStockAt: p.lowStockAt,
   active: p.active,
+  imageUrl: p.imageUrl ?? '',
 })
 
 /** Managers (and front desk granted stock rights) add products to the branch price list. */

@@ -231,6 +231,8 @@ export interface Product {
   /** Warn when stock is at or below this. 0 = never warn. */
   lowStockAt: number
   active: boolean
+  /** Small inline product photo (a resized JPEG data URL), shown to customers. '' = none. */
+  imageUrl?: string
   /** Soft-removed from the shop entirely. Kept so past sales still resolve its name and price. */
   archived?: boolean
   createdAt: number

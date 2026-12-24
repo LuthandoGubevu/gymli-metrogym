@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
+import { Image as ImageIcon } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button, TextField } from '../ui'
 import { useToast } from '../ui/Toast'
 import { addProduct, updateProduct, archiveProduct, checkProduct, authMessage, type ProductInput } from '../../data/actions'
 import { parseRand } from '../../lib/accounts'
+import { resizeToDataUrl } from '../../lib/image'
 import { LOW_STOCK_DEFAULT, type Product } from '../../lib/types'
 import { useStaff } from '../../data/store'
 
@@ -21,6 +23,8 @@ export function ProductModal({ open, onClose, branchId, product, onAdjustStock }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState(false)
+  const [image, setImage] = useState('')
+  const [imgBusy, setImgBusy] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -30,8 +34,10 @@ export function ProductModal({ open, onClose, branchId, product, onAdjustStock }
     setStock(product ? String(product.stockQty) : '')
     setLow(String(product?.lowStockAt ?? LOW_STOCK_DEFAULT))
     setActive(product?.active ?? true)
+    setImage(product?.imageUrl ?? '')
     setError(null)
     setRemoving(false)
+    setImgBusy(false)
   }, [open, product])
 
   const whole = (t: string) => (/^\d+$/.test(t.trim()) ? parseInt(t.trim(), 10) : -1)
@@ -46,6 +52,7 @@ export function ProductModal({ open, onClose, branchId, product, onAdjustStock }
       stockQty: product ? product.stockQty : whole(stock),
       lowStockAt: whole(low),
       active,
+      imageUrl: image,
     }
     const err = checkProduct(input)
     if (err) {
@@ -70,6 +77,21 @@ export function ProductModal({ open, onClose, branchId, product, onAdjustStock }
     }
   }
 
+  async function onPickImage(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setImgBusy(true)
+    setError(null)
+    try {
+      setImage(await resizeToDataUrl(file))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not use that image')
+    } finally {
+      setImgBusy(false)
+    }
+  }
+
   async function remove() {
     if (!product) return
     setSaving(true)
@@ -91,6 +113,25 @@ export function ProductModal({ open, onClose, branchId, product, onAdjustStock }
         <div className="grid grid-cols-2 gap-14">
           <TextField label="Price" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="15" hint="in Rands" />
           <TextField label="Code" value={sku} onChange={(e) => setSku(e.target.value)} placeholder="WAT500" hint="optional" />
+        </div>
+        <div>
+          <div className="mb-8 text-13 font-semibold text-muted">Photo</div>
+          <div className="flex items-center gap-14">
+            <div className="flex size-72 shrink-0 items-center justify-center overflow-hidden rounded-tile border border-line-10 bg-field">
+              {image ? <img src={image} alt="" className="size-full object-cover" /> : <ImageIcon size={22} className="text-muted" />}
+            </div>
+            <div className="flex flex-col items-start gap-6">
+              <label className="cursor-pointer rounded-full border border-line-10 px-14 py-8 text-13 font-semibold hover:bg-field">
+                {imgBusy ? 'Processing…' : image ? 'Change photo' : 'Add photo'}
+                <input type="file" accept="image/*" className="hidden" disabled={imgBusy || saving} onChange={onPickImage} />
+              </label>
+              {image && (
+                <button type="button" onClick={() => setImage('')} className="text-12 font-semibold text-muted hover:text-red">
+                  Remove photo
+                </button>
+              )}
+            </div>
+          </div>
         </div>
         {editing ? (
           <>

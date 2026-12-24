@@ -9,26 +9,37 @@ function ProductCard({ p }: { p: Product }) {
   const out = p.stockQty <= 0
   const msg = encodeURIComponent(`Hi MetroGym, I'd like to reserve: ${p.name} (${formatRand(p.priceCents)})`)
   return (
-    <div className="flex flex-col rounded-2xl border border-[var(--mg-line)] bg-[#1d1d1d] p-20">
-      <div className="flex items-start justify-between gap-10">
-        <div className="mg-head text-18">{p.name}</div>
-        {out ? (
-          <span className="rounded-full bg-[#3a2020] px-10 py-4 text-11 font-bold text-[#ff9b9b]">Sold out</span>
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-[var(--mg-line)] bg-[#1d1d1d]">
+      <div className="aspect-[4/3] w-full overflow-hidden bg-[#161616]">
+        {p.imageUrl ? (
+          <img src={p.imageUrl} alt={p.name} className="size-full object-cover" />
         ) : (
-          <span className="rounded-full bg-[#1e2e1e] px-10 py-4 text-11 font-bold text-[#8fe08f]">In stock</span>
+          <div className="mg-panel-grid flex size-full items-center justify-center">
+            <ShoppingBag size={30} className="mg-gold opacity-50" />
+          </div>
         )}
       </div>
-      {p.sku && <div className="mt-2 text-12 text-[var(--mg-muted)]">{p.sku}</div>}
-      <div className="mt-auto flex items-center justify-between pt-20">
-        <span className="mg-head mg-gold text-26">{formatRand(p.priceCents)}</span>
-        <a
-          href={`https://wa.me/?text=${msg}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`rounded-full px-14 py-8 text-13 font-bold ${out ? 'pointer-events-none border border-[var(--mg-line)] text-[var(--mg-muted)] opacity-60' : 'bg-[#c9a24a] text-[#121212] hover:bg-[#d8b668]'}`}
-        >
-          Reserve
-        </a>
+      <div className="flex flex-1 flex-col p-20">
+        <div className="flex items-start justify-between gap-10">
+          <div className="mg-head text-18">{p.name}</div>
+          {out ? (
+            <span className="shrink-0 rounded-full bg-[#3a2020] px-10 py-4 text-11 font-bold text-[#ff9b9b]">Sold out</span>
+          ) : (
+            <span className="shrink-0 rounded-full bg-[#1e2e1e] px-10 py-4 text-11 font-bold text-[#8fe08f]">In stock</span>
+          )}
+        </div>
+        {p.sku && <div className="mt-2 text-12 text-[var(--mg-muted)]">{p.sku}</div>}
+        <div className="mt-auto flex items-center justify-between pt-20">
+          <span className="mg-head mg-gold text-26">{formatRand(p.priceCents)}</span>
+          <a
+            href={`https://wa.me/?text=${msg}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`rounded-full px-14 py-8 text-13 font-bold ${out ? 'pointer-events-none border border-[var(--mg-line)] text-[var(--mg-muted)] opacity-60' : 'bg-[#c9a24a] text-[#121212] hover:bg-[#d8b668]'}`}
+          >
+            Reserve
+          </a>
+        </div>
       </div>
     </div>
   )

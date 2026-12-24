@@ -89,6 +89,7 @@ export function toProduct(id: string, d: DocumentData): Product {
     stockQty: d.stockQty ?? 0,
     lowStockAt: d.lowStockAt ?? 0,
     active: d.active !== false,
+    imageUrl: d.imageUrl ?? '',
     archived: d.archived === true,
     createdAt: ms(d.createdAt),
   }

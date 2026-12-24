@@ -21,6 +21,11 @@ function ProductCard({ p, inCart, canEdit, onAdd, onEdit }: { p: Product; inCart
       )}
       {inCart > 0 && <div className="absolute top-10 left-10 z-10 flex size-24 items-center justify-center rounded-full bg-ink text-12 font-bold text-white tabular">{inCart}</div>}
       <button type="button" disabled={out} onClick={onAdd} className={cx('flex flex-1 flex-col text-left', out ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}>
+        {p.imageUrl && (
+          <div className="mb-10 aspect-[4/3] overflow-hidden rounded-tile bg-field">
+            <img src={p.imageUrl} alt="" className="size-full object-cover" />
+          </div>
+        )}
         <div className="pr-32 text-15 leading-tight font-semibold">{p.name}</div>
         {p.sku && <div className="mt-2 text-12 text-muted">{p.sku}</div>}
         <div className="mt-auto flex items-center gap-8 pt-16">
