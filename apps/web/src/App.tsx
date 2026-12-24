@@ -13,6 +13,7 @@ import { MembersPage } from './pages/MembersPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ShopPage } from './pages/ShopPage'
 import { TodayPage } from './pages/TodayPage'
+import { SiteShell } from './site/SiteShell'
 
 function AddMemberRoute() {
   const navigate = useNavigate()
@@ -55,14 +56,26 @@ function Gate() {
   )
 }
 
+/** The Gymli admin app (authentication, data providers, management screens). */
+function AdminApp() {
+  return (
+    <AuthProvider>
+      <ToastProvider>
+        <Gate />
+      </ToastProvider>
+    </AuthProvider>
+  )
+}
+
 export default function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <ToastProvider>
-          <Gate />
-        </ToastProvider>
-      </AuthProvider>
+      <Routes>
+        {/* Public MetroGym consumer website (redesign proposal), outside the admin shell. */}
+        <Route path="/site/*" element={<SiteShell />} />
+        {/* Everything else is the Gymli admin app. */}
+        <Route path="/*" element={<AdminApp />} />
+      </Routes>
     </BrowserRouter>
   )
 }

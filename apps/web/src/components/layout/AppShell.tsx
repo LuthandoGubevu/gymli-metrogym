@@ -1,4 +1,4 @@
-import { Building2, Check, ChevronDown, House, LogOut, Plus, ScrollText, Search, Settings, ShoppingBag, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { Building2, Check, ChevronDown, Globe, House, LogOut, Plus, ScrollText, Search, Settings, ShoppingBag, Users, Wallet, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { logOut, useGym, useNow, useStaff } from '../../data/store'
@@ -52,6 +52,11 @@ function Rail() {
         </NavLink>
       ))}
       <div className="h-72" />
+      {staff.role === 'manager' && (
+        <a href="/site" target="_blank" rel="noopener" title="Customer website" aria-label="Open the customer website" className={railItem(false)}>
+          <Globe size={20} strokeWidth={2} />
+        </a>
+      )}
       {staff.role === 'manager' && (
         <NavLink to="/settings" title="Settings" aria-label="Settings" className={({ isActive }) => railItem(isActive)}>
           <Settings size={20} strokeWidth={2} />
@@ -197,6 +202,9 @@ function UserMenu() {
               <Link to="/settings" onClick={() => setOpen(false)} className="flex h-44 items-center gap-10 rounded-row px-12 text-14 font-semibold hover:bg-field">
                 <Settings size={16} /> Settings
               </Link>
+              <a href="/site" target="_blank" rel="noopener" onClick={() => setOpen(false)} className="flex h-44 items-center gap-10 rounded-row px-12 text-14 font-semibold hover:bg-field">
+                <Globe size={16} /> Customer website
+              </a>
             </>
           )}
           <button type="button" onClick={() => logOut()} className="flex h-44 w-full items-center gap-10 rounded-row px-12 text-14 font-semibold hover:bg-field">

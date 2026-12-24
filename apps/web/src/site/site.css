@@ -1,0 +1,80 @@
+/*
+ * MetroGym consumer website — scoped brand styles.
+ * Everything is namespaced under `.mg` so it never touches the Gymli admin tokens.
+ * This is a redesign PROPOSAL shown to MetroGym, reachable only from the admin link.
+ */
+.mg {
+  --mg-bg: #121212;
+  --mg-panel: #1b1b1b;
+  --mg-panel-2: #242424;
+  --mg-gold: #c9a24a;
+  --mg-gold-soft: #d8b668;
+  --mg-text: #f4f4f4;
+  --mg-muted: #b4b4b4;
+  --mg-line: rgba(255, 255, 255, 0.1);
+  background: var(--mg-bg);
+  color: var(--mg-text);
+  font-family: 'Montserrat', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  min-height: 100vh;
+}
+.mg ::selection {
+  background: var(--mg-gold);
+  color: #121212;
+}
+/* Heavy condensed headings, like the MetroGym wordmark */
+.mg-head {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.02;
+  text-transform: uppercase;
+}
+.mg-gold {
+  color: var(--mg-gold);
+}
+.mg-eyebrow {
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+/* Gold pill button */
+.mg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  background: var(--mg-gold);
+  color: #121212;
+  font-weight: 700;
+  padding: 0.85rem 2rem;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.mg-btn:hover {
+  background: var(--mg-gold-soft);
+}
+.mg-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  color: var(--mg-text);
+  font-weight: 700;
+  padding: 0.85rem 2rem;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.mg-btn-outline:hover {
+  background: #fff;
+  color: #121212;
+}
+/* Subtle dotted grid used as a stand-in for photography on hero panels */
+.mg-hero-grid {
+  background:
+    radial-gradient(1200px 400px at 70% -10%, rgba(201, 162, 74, 0.22), transparent 60%),
+    linear-gradient(180deg, #171717 0%, #121212 100%);
+}
+.mg-panel-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
